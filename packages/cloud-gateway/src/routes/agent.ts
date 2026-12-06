@@ -15,11 +15,21 @@ import {
   resolveProjectForInbound,
 } from "../repos/routing.js";
 import {
+  listStickyBindings,
+  stickyMapFromList,
+} from "../repos/sticky.js";
+import {
   bumpUsage,
   extractInboundMediaBytes,
 } from "../repos/usage.js";
 import { getEffectivePacing } from "../runtime-settings.js";
 import { notifyAlertEvent } from "../alerts.js";
+import { normalizePhone } from "../phone.js";
+import {
+  enqueueNeedsSwitchPrompt,
+  handleProjectSwitchCommand,
+  parseProjectSwitchCommand,
+} from "../project-switch.js";
 
 const HeartbeatSchema = z.object({
   sessionStatus: z
@@ -92,7 +102,11 @@ export function createAgentRouter(config: AppConfig): Router {
     asyncHandler(async (_req, res) => {
       const pool = requirePool(config.databaseUrl);
       const snapshots = await listActiveRouting(pool);
-      res.json({ ok: true, routing: mergeRoutingForAgent(snapshots) });
+      const sticky = stickyMapFromList(await listStickyBindings(pool));
+      res.json({
+        ok: true,
+        routing: mergeRoutingForAgent(snapshots, sticky),
+      });
     }),
   );
 
@@ -186,8 +200,48 @@ export function createAgentRouter(config: AppConfig): Router {
       }
 
       const pool = requirePool(config.databaseUrl);
-      const projectId = await resolveProjectForInbound(pool, parsed.data);
-      if (!projectId) {
+
+      // Sticky project switch (DM only) — handled in gateway before webhook forward.
+      const switchCmd =
+        parsed.data.chatType === "dm"
+          ? parseProjectSwitchCommand(parsed.data.text)
+          : null;
+      if (switchCmd) {
+        const phone = normalizePhone(
+          parsed.data.senderPhone ?? parsed.data.chatId,
+        );
+        if (!phone) {
+          res.json({
+            ok: true,
+            routed: false,
+            reason: "no_matching_route",
+          });
+          return;
+        }
+        const switchResult = await handleProjectSwitchCommand(pool, {
+          phone,
+          command: switchCmd,
+          eventId: parsed.data.eventId,
+        });
+        if (switchResult.action === "ignored") {
+          res.json({
+            ok: true,
+            routed: false,
+            reason: "no_matching_route",
+          });
+          return;
+        }
+        res.json({
+          ok: true,
+          routed: false,
+          reason: "project_switch",
+          switch: switchResult,
+        });
+        return;
+      }
+
+      const decision = await resolveProjectForInbound(pool, parsed.data);
+      if (decision.kind === "none") {
         res.json({
           ok: true,
           routed: false,
@@ -195,7 +249,33 @@ export function createAgentRouter(config: AppConfig): Router {
         });
         return;
       }
+      if (decision.kind === "needs_switch") {
+        const phone = normalizePhone(
+          parsed.data.senderPhone ?? parsed.data.chatId,
+        );
+        const prompt = phone
+          ? await enqueueNeedsSwitchPrompt(pool, {
+              phone,
+              eventId: parsed.data.eventId,
+              eligible: decision.eligible,
+            })
+          : undefined;
+        res.json({
+          ok: true,
+          routed: false,
+          reason: "needs_project_switch",
+          eligibleProjectIds: decision.eligibleProjectIds,
+          switchPrompt: prompt
+            ? {
+                queued: prompt.queued,
+                replyText: prompt.replyText,
+              }
+            : undefined,
+        });
+        return;
+      }
 
+      const projectId = decision.projectId;
       const project = await getProjectById(pool, projectId);
       if (!project || project.status !== "active") {
         res.json({

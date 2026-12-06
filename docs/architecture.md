@@ -16,9 +16,10 @@ Business projects  --HTTPS + project token-->  Cloud Gateway  <-->  Local Agent 
 - **Local Agent:** single WhatsApp session; heartbeat / inbound / lease-ack only
 - **Contracts:** shared Zod + TypeScript types (`packages/contracts`)
 
-## Routing exclusivity
+## Routing exclusivity + sticky phones
 
-One phone (or group JID) may belong to **only one active project** whitelist. Overlap on `PUT /v1/routing` (project token or admin) returns **409** `routing_conflict`; the existing project keeps the number/JID and continues to receive inbound. Paused/revoked projects do not block the claim.
+- **Groups:** one enabled group JID per active project whitelist. Overlap on `PUT /v1/routing` (project token or admin) → **409** `routing_conflict`; incumbent keeps the JID.
+- **Phones:** may appear on multiple active whitelists. One listing → exclusive default (always that project). Multiple listings → sticky binding via DM `轉#CODE` (see [project-switch.md](./project-switch.md)). Paused/revoked projects do not count as eligible.
 
 ## Phase 0 decisions
 

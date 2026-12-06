@@ -111,8 +111,9 @@
           <header class="panel-head">
             <h2 data-i18n="routing.title">路由來源</h2>
             <p data-i18n-html="routing.lede">
-              各專案允許的電話與群組 JID。同一號碼／群不可掛兩個<em>啟用中</em>專案白名單；第二次儲存重疊會回
-              <code>409 routing_conflict</code>，原專案繼續收訊。
+              各專案允許的電話與群組 JID。<strong>群組</strong>仍互斥（重疊儲存 →
+              <code>409 routing_conflict</code>）。<strong>電話</strong>可掛多個啟用中專案；多資格號碼用
+              <code>轉#代碼</code>／<code>轉#列表</code>黏著切換。
             </p>
           </header>
           <div id="routing-list" class="routing-list"></div>

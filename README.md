@@ -2,7 +2,7 @@
 
 Independent cloud gateway + local agent so one WhatsApp number can serve many business projects over a standard HTTPS API.
 
-**Routing exclusivity:** the same phone or group JID cannot sit on two **active** project whitelists. A second `PUT /v1/routing` (or admin routing save) that overlaps returns **409** `routing_conflict`; the first project keeps the binding and keeps receiving inbound.
+**Routing:** group JIDs stay exclusive across **active** projects (**409** `routing_conflict` on overlap). Phones may be listed on multiple projects (multi-eligible); single-project phones behave as before. Multi-eligible DMs sticky-switch with WhatsApp `轉#CODE` / `轉#列表` — see [docs/project-switch.md](docs/project-switch.md).
 
 **Boundary:** zero SK11 business code in this repo. Existing WS-BOT / SK11 stay untouched until Phase 6 cutover.
 

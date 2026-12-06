@@ -102,17 +102,17 @@ jobs:
             -H "content-type: application/json" \
             -d '{"allowedPhones":["85291110001"],"groups":[{"jid":"120363000000001@g.us"}]}' >/tmp/route-a.json
 
-          # conflict must be rejected
+          # group conflict must be rejected; phone overlap is allowed (multi-eligible)
           code="$(curl -s -o /tmp/conflict.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/v1/routing \
             -H "authorization: Bearer ${TOKEN_B}" \
             -H "content-type: application/json" \
-            -d '{"allowedPhones":["85291110001"],"groups":[]}')"
+            -d '{"allowedPhones":["85292220002"],"groups":[{"jid":"120363000000001@g.us"}]}')"
           test "$code" = "409"
 
           curl -sf -X PUT http://127.0.0.1:8080/v1/routing \
             -H "authorization: Bearer ${TOKEN_B}" \
             -H "content-type: application/json" \
-            -d '{"allowedPhones":["85292220002"],"groups":[]}' >/tmp/route-b.json
+            -d '{"allowedPhones":["85291110001","85292220002"],"groups":[]}' >/tmp/route-b.json
 
           MSG="$(curl -sf -X POST http://127.0.0.1:8080/v1/messages \
             -H "authorization: Bearer ${TOKEN_A}" \
@@ -150,6 +150,28 @@ jobs:
           STATUS="$(curl -sf "http://127.0.0.1:8080/v1/messages/${MSG_ID}" \
             -H "authorization: Bearer ${TOKEN_A}")"
           echo "$STATUS" | grep -q '"status":"sent"'
+
+          # sticky switch before webhook forward (after MSG so lease assert stays clean)
+          SWITCH="$(curl -sf -X POST http://127.0.0.1:8080/v1/agent/inbound \
+            -H "authorization: Bearer ${AGENT_TOKEN}" \
+            -H "content-type: application/json" \
+            -d '{"eventId":"ci-switch-1","chatType":"dm","chatId":"85291110001","senderPhone":"85291110001","text":"轉#demo-b"}')"
+          node -e 'const j=JSON.parse(process.argv[1]); if(j.reason!=="project_switch"||j.switch?.action!=="bound"||j.switch?.projectId!=="demo-b") process.exit(1)' "$SWITCH"
+
+          LIST="$(curl -sf -X POST http://127.0.0.1:8080/v1/agent/inbound \
+            -H "authorization: Bearer ${AGENT_TOKEN}" \
+            -H "content-type: application/json" \
+            -d '{"eventId":"ci-switch-list","chatType":"dm","chatId":"85291110001","senderPhone":"85291110001","text":"轉#列表"}')"
+          node -e 'const j=JSON.parse(process.argv[1]); if(j.reason!=="project_switch"||j.switch?.action!=="list") process.exit(1)' "$LIST"
+
+          BAD="$(curl -sf -X POST http://127.0.0.1:8080/v1/agent/inbound \
+            -H "authorization: Bearer ${AGENT_TOKEN}" \
+            -H "content-type: application/json" \
+            -d '{"eventId":"ci-switch-bad","chatType":"dm","chatId":"85291110001","senderPhone":"85291110001","text":"轉#nope"}')"
+          node -e 'const j=JSON.parse(process.argv[1]); if(j.reason!=="project_switch"||j.switch?.action!=="invalid") process.exit(1)' "$BAD"
+
+          curl -sf http://127.0.0.1:8080/v1/admin/routing \
+            -H "authorization: Bearer ${ADMIN_API_KEY}" | grep -q 'stickyBindings'
 
           # Phase 5 admin console + usage/settings
           curl -sf http://127.0.0.1:8080/admin/ | grep -q 'WA Gateway'

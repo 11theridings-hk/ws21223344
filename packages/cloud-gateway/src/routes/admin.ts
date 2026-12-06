@@ -27,6 +27,10 @@ import {
   mergeRoutingForAgent,
   upsertRouting,
 } from "../repos/routing.js";
+import {
+  listStickyBindings,
+  stickyMapFromList,
+} from "../repos/sticky.js";
 import { getUsageSummary } from "../repos/usage.js";
 import { checkDatabase } from "../db.js";
 import {
@@ -318,12 +322,18 @@ export function createAdminRouter(config: AppConfig): Router {
         });
       }
       const active = await listActiveRouting(pool);
-      const merged = mergeRoutingForAgent(active);
+      const stickyBindings = await listStickyBindings(pool);
+      const merged = mergeRoutingForAgent(
+        active,
+        stickyMapFromList(stickyBindings),
+      );
       res.json({
         ok: true,
         snapshots,
         merged,
-        note: "Conflicts are rejected on write (409). Merged map only includes active projects.",
+        stickyBindings,
+        note:
+          "Group JIDs stay exclusive (409 routing_conflict). Phones may appear on multiple active whitelists; multi-eligible DMs use sticky 轉#CODE until the next switch.",
       });
     }),
   );

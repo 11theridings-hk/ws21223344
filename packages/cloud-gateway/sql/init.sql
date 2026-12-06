@@ -107,3 +107,14 @@ CREATE TABLE IF NOT EXISTS alert_log (
 
 CREATE INDEX IF NOT EXISTS alert_log_kind_sent_idx
   ON alert_log (kind, sent_at DESC);
+
+-- Sticky phone→project binding for multi-eligible phones (轉#CODE switch).
+-- Phones may appear on multiple active project whitelists; groups stay exclusive.
+CREATE TABLE IF NOT EXISTS phone_sticky_bindings (
+  phone TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS phone_sticky_bindings_project_idx
+  ON phone_sticky_bindings (project_id);

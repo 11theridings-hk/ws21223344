@@ -37,8 +37,8 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `PATCH` | `/v1/admin/projects/:id` | `status` / `name` / `inboundWebhookUrl` / `rateLimitPerMinute` |
 | `POST` | `/v1/admin/projects/:id/rotate-token` | New project token (once) |
 | `POST` | `/v1/admin/projects/:id/rotate-webhook-secret` | New webhook secret (once) |
-| `GET` | `/v1/admin/routing` | All project routing + merged active map |
-| `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (same exclusivity: **409** `routing_conflict`; incumbent keeps inbound) |
+| `GET` | `/v1/admin/routing` | All project routing + merged map + `stickyBindings` / `phoneEligibility` |
+| `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (group exclusivity: **409** `routing_conflict`; phones may overlap) |
 | `GET` | `/v1/admin/usage?days=14` | Inbound/outbound counts + bytes by day/project |
 | `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, effective pacing |
 | `PATCH` | `/v1/admin/pacing` | Persist + apply jitter/delay/rate knobs (DB overrides env) |
@@ -53,7 +53,7 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `PUT` | `/v1/routing` | Full snapshot; same phone/group cannot join two **active** whitelists — overlap → **409** `routing_conflict` (first project keeps receiving) |
+| `PUT` | `/v1/routing` | Full snapshot; **group** overlap across active projects → **409** `routing_conflict`; phones may be multi-listed |
 | `GET` | `/v1/routing` | Read own snapshot |
 | `POST` | `/v1/messages` | Enqueue text outbound; optional `priority` (`conversation`\|`system`\|`broadcast`); idempotent on `(projectId, idempotencyKey)` |
 | `GET` | `/v1/messages/:id` | Status |
@@ -63,9 +63,9 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 | Method | Path | Notes |
 |--------|------|-------|
 | `POST` | `/v1/agent/heartbeat` | Session status; refreshes health “connected” |
-| `POST` | `/v1/agent/inbound` | Route by phone whitelist or group JID; forward webhook + HMAC |
+| `POST` | `/v1/agent/inbound` | Route by phone whitelist or group JID; DM `轉#CODE` handled here (no webhook forward); else forward webhook + HMAC |
 | `GET` | `/v1/agent/outbound/lease` | Global serial ≤1 job; may be empty with `skippedReason` (jitter/in_flight/caps) |
 | `POST` | `/v1/agent/outbound/{id}/ack` | `{ "result": "sent" \| "failed" }` — `sent` opens next jitter window |
-| `GET` | `/v1/agent/routing` | Merged phones/groups map for all active projects |
+| `GET` | `/v1/agent/routing` | Merged phones/groups map (+ sticky / eligibility) for all active projects |
 
-Curl walkthrough: [phase-1-curl.md](./phase-1-curl.md). Pacing: [phase-4-pacing.md](./phase-4-pacing.md).
+Sticky switch: [project-switch.md](./project-switch.md). Curl walkthrough: [phase-1-curl.md](./phase-1-curl.md). Pacing: [phase-4-pacing.md](./phase-4-pacing.md).

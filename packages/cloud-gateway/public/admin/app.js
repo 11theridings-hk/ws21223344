@@ -276,6 +276,8 @@ function renderRouting() {
   const root = $("#routing-list");
   const snaps = state.routing?.snapshots || [];
   const merged = state.routing?.merged;
+  const sticky = state.routing?.stickyBindings || [];
+  const eligibility = merged?.phoneEligibility || {};
   if (!snaps.length) {
     root.innerHTML = `<p class="meta">${escapeHtml(t("routing.empty"))}</p>`;
     return;
@@ -284,7 +286,13 @@ function renderRouting() {
     snaps
       .map((s) => {
         const phones = (s.routing.allowedPhones || [])
-          .map((ph) => `<span class="pill">${escapeHtml(ph)}</span>`)
+          .map((ph) => {
+            const multi =
+              Array.isArray(eligibility[ph]) && eligibility[ph].length > 1;
+            return `<span class="pill">${escapeHtml(ph)}${
+              multi ? ` · ${escapeHtml(t("routing.multi"))}` : ""
+            }</span>`;
+          })
           .join("");
         const groups = (s.routing.groups || [])
           .map(
@@ -312,6 +320,26 @@ function renderRouting() {
         </article>`;
       })
       .join("") +
+    `<div class="merged-map">
+      <h3>${escapeHtml(t("routing.sticky"))}</h3>
+      <p>${escapeHtml(
+        sticky.length
+          ? t("routing.stickyMeta", { count: sticky.length })
+          : t("routing.stickyEmpty"),
+      )}</p>
+      <div class="pill-row">
+        ${
+          sticky.length
+            ? sticky
+                .map(
+                  (b) =>
+                    `<span class="pill">${escapeHtml(b.phone)} → ${escapeHtml(b.projectId)}</span>`,
+                )
+                .join("")
+            : "<span class='pill'>—</span>"
+        }
+      </div>
+    </div>` +
     (merged
       ? `<div class="merged-map">
           <h3>${escapeHtml(t("routing.merged"))}</h3>
@@ -323,10 +351,13 @@ function renderRouting() {
           )}</p>
           <div class="pill-row">
             ${Object.entries(merged.phones || {})
-              .map(
-                ([ph, pid]) =>
-                  `<span class="pill">${escapeHtml(ph)} → ${escapeHtml(pid)}</span>`,
-              )
+              .map(([ph, pid]) => {
+                const all = eligibility[ph] || [pid];
+                const multi = all.length > 1;
+                return `<span class="pill">${escapeHtml(ph)} → ${escapeHtml(pid)}${
+                  multi ? ` [${escapeHtml(all.join(", "))}]` : ""
+                }</span>`;
+              })
               .join("")}
             ${Object.entries(merged.groups || {})
               .map(

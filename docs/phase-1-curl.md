@@ -68,14 +68,16 @@ curl -s -X PUT "$GW/v1/routing" \
   }' | jq
 ```
 
-Conflict example (should **409** `routing_conflict`; project A keeps `85291110001` and keeps receiving):
+Phone overlap is **allowed** (multi-eligible + sticky `轉#`). Group conflict example (should **409** `routing_conflict`; project A keeps the group JID):
 
 ```bash
 curl -s -X PUT "$GW/v1/routing" \
   -H "authorization: Bearer $TOKEN_B" \
   -H "content-type: application/json" \
-  -d '{"allowedPhones":["85291110001"],"groups":[]}' | jq
+  -d '{"allowedPhones":["85292220002"],"groups":[{"jid":"120363000000001@g.us","label":"stolen"}]}' | jq
 ```
+
+Optional: list the same phone on both projects, then DM `轉#demo-a` / `轉#demo-b` / `轉#列表` (see [project-switch.md](./project-switch.md)).
 
 ## 4. Enqueue outbound
 

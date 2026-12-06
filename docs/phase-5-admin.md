@@ -40,7 +40,7 @@ Session helpers:
 
 - **Overview** — agent online/offline, DB, queue depth, pacing intervals
 - **Projects** — create / edit webhook / pause / revoke / rotate token & webhook secret (shown once)
-- **Routing** — phones + group JIDs per project; same phone/group cannot join two **active** whitelists — save/PUT overlap → **409** `routing_conflict` (first project keeps receiving; UI shows owners)
+- **Routing** — phones + group JIDs per project; **groups** stay exclusive (**409** `routing_conflict` on overlap). **Phones** may be multi-listed; multi-eligible sticky switch via WhatsApp `轉#CODE` / `轉#列表` (see [project-switch.md](./project-switch.md)); UI shows sticky bindings + multi markers
 - **Usage** — inbound/outbound counts + **bytes** (`usage_daily`; inbound media `sizeBytes`, outbound UTF-8 text length for MVP)
 - **Settings** — editable **pacing** (Postgres persist + immediate apply), **Resend alerts**, env-safe readout
 
