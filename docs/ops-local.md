@@ -148,8 +148,24 @@ See [phase-4-pacing.md](./phase-4-pacing.md). Inspect: `GET /v1/admin/metrics` â
 # or: $env:WA_DRY_RUN=1; npm run start -w @wa-gateway/local-agent
 ```
 
-## launchd sketch (macOS)
+## Process KeepAlive (recommended)
+
+SK11 (WS-BOT) stays up for months mainly via **OS supervision + no sleep**, not extra Puppeteer flags. Mirror that on ELTON:
+
+### Windows Task Scheduler (sketch)
+
+1. Prevent sleep while plugged in (Power options).
+2. Create a task that runs at logon / on failure restart:
+   - Action: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\Janice\ws21223344\scripts\start-local-stack.ps1`
+   - Restart on failure: every 1 minute, indefinite (or wrap only `local-agent` with NSSM / `sc`).
+3. Prefer **one** long-lived agent process; avoid Task Manager killing `chrome.exe` mid-flight (use `stop-local-stack.ps1` so `destroy()` runs).
+
+### launchd sketch (macOS)
 
 Mirror WS-BOT LaunchAgent: `WorkingDirectory` = monorepo root (or package), `ProgramArguments` = `node packages/local-agent/dist/index.js`, `KeepAlive`, logs under `logs/`. Prefer loading env from a file or `EnvironmentVariables` for `WA_*`.
+
+### Reconnect hardening (code)
+
+On disconnect / detached frame the agent still re-inits LocalAuth, but now **waits for `SingletonLock` to clear** (`WA_RECONNECT_LOCK_WAIT_MS`, default 15s) and uses a longer EBUSY backoff. Set `WA_CATCHUP_ENABLED=0` to skip ready-time chat warm/replay if Puppeteer is fragile.
 
 Chinese one-pager: [ops-checklist-zh.md](./ops-checklist-zh.md).

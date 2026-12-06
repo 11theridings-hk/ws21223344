@@ -13,6 +13,10 @@ export type AgentConfig = {
   sendGapMs: number;
   dryRun: boolean;
   mediaMaxBytes: number;
+  /** After ready, warm LID map + replay recent/unread DMs (can stress Puppeteer). */
+  catchUpEnabled: boolean;
+  /** Max wait for Chromium SingletonLock to clear before re-init (ms). */
+  reconnectLockWaitMs: number;
 };
 
 function required(name: string, fallback?: string): string {
@@ -53,6 +57,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     mediaMaxBytes: Math.max(
       64_000,
       Number(env.WA_MEDIA_MAX_BYTES || String(5 * 1024 * 1024)),
+    ),
+    catchUpEnabled: !(
+      env.WA_CATCHUP_ENABLED === "0" || env.WA_CATCHUP_ENABLED === "false"
+    ),
+    reconnectLockWaitMs: Math.max(
+      0,
+      Number(env.WA_RECONNECT_LOCK_WAIT_MS || "15000"),
     ),
   };
 }

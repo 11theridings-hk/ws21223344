@@ -49,6 +49,12 @@
 
 WhatsApp 登入狀態會保留在 `packages\local-agent\.wwebjs_auth`（不要隨便刪）。
 
+## 建議常駐（對齊 SK11）
+
+- 接電源時關閉自動睡眠。
+- 用「工作排程器」登入時跑 `start-local-stack.ps1`，失敗自動重啟（或只對 local-agent 用 NSSM）。
+- 停止請用 `stop-local-stack.ps1`，勿直接殺 chrome（易 EBUSY）。
+
 ## Agent 掉線時
 
 1. 跑 `health-local-stack.ps1`，看本機 process 是否還在。
@@ -64,6 +70,7 @@ WhatsApp 登入狀態會保留在 `packages\local-agent\.wwebjs_auth`（不要�
 
 3. 本機 `ready=true` 但雲端 `connected=false`：核對 `.env` 的 Gateway URL 與 `WA_AGENT_TOKEN` 是否與 Railway `AGENT_TOKEN` 一致。
 4. Agent 恢復後，雲端佇列會自動 lease，不必重送 demo。
+5. 可選：`.env` 設 `WA_CATCHUP_ENABLED=0` 關閉 ready 暖機（減少 Puppeteer 壓力）；`WA_RECONNECT_LOCK_WAIT_MS` 控制重連前等鎖時間。
 
 ## 出站失敗 / 死信（雲端已實作）
 

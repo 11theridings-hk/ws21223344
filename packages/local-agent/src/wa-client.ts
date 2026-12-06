@@ -127,6 +127,8 @@ export function createWhatsAppRuntime(
   );
   let lidMapSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSendAt = 0;
+  /** Serial outbound queue (SK11-style sendGate) — gap alone is not a mutex. */
+  let sendChain: Promise<unknown> = Promise.resolve();
   let intentionalStop = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let bootInFlight = false;
@@ -230,7 +232,41 @@ export function createWhatsAppRuntime(
     return lidToPhone.get(lidDigits) || lidToPhone.get(`${lidDigits}@lid`) || "";
   }
 
+  /** Prefer a known @lid chat JID for outbound (avoids "No LID for user" on @c.us). */
+  function lidJidForPhone(phone: string): string {
+    const digits = digitsOnly(phone);
+    if (!digits) {
+      return "";
+    }
+    let bareLid = "";
+    for (const [key, mapped] of lidToPhone.entries()) {
+      if (mapped !== digits) {
+        continue;
+      }
+      if (key.endsWith("@lid")) {
+        return key;
+      }
+      if (!bareLid && digitsOnly(key) === key && key.length >= 8) {
+        bareLid = `${key}@lid`;
+      }
+    }
+    return bareLid;
+  }
+
   loadLidPhoneMap();
+
+  function enqueueSend<T>(fn: () => Promise<T>): Promise<T> {
+    const run = async () => {
+      await waitSendGap();
+      return fn();
+    };
+    const p = sendChain.then(run, run) as Promise<T>;
+    sendChain = p.then(
+      () => undefined,
+      () => undefined,
+    );
+    return p;
+  }
 
   function rememberMessageId(id: string): boolean {
     if (!id) {
@@ -295,6 +331,38 @@ export function createWhatsAppRuntime(
       }
     }
 
+    // SK11 path: store API often knows PN for @lid when contact.number is the LID itself.
+    if (fromLid && client && typeof client.getContactLidAndPhone === "function") {
+      try {
+        const rows = await client.getContactLidAndPhone([from]);
+        for (const row of rows || []) {
+          const cand = acceptPhone(
+            String(
+              (row as { pn?: string; phone?: string; pnJid?: string })?.pn ||
+                (row as { phone?: string })?.phone ||
+                (row as { pnJid?: string })?.pnJid ||
+                "",
+            ),
+          );
+          if (cand) {
+            rememberLidPhone(from, cand);
+            console.log(
+              "[wa] resolved phone",
+              cand,
+              "via getContactLidAndPhone chat=",
+              from,
+            );
+            return cand;
+          }
+        }
+      } catch (e) {
+        console.warn(
+          "[wa] getContactLidAndPhone failed",
+          e instanceof Error ? e.message : e,
+        );
+      }
+    }
+
     try {
       const contact = await msg.getContact();
       const serialized = String(contact?.id?._serialized || "");
@@ -335,6 +403,10 @@ export function createWhatsAppRuntime(
   }
 
   async function sendText(toDigitsOrJid: string, body: string) {
+    return enqueueSend(() => sendTextUnlocked(toDigitsOrJid, body));
+  }
+
+  async function sendTextUnlocked(toDigitsOrJid: string, body: string) {
     if (!client || !state.ready) {
       return { ok: false, error: "WhatsApp client not ready" };
     }
@@ -342,11 +414,14 @@ export function createWhatsAppRuntime(
     const raw = String(toDigitsOrJid || "").trim();
     const digits = digitsOnly(raw.includes("@") ? raw.split("@")[0]! : raw);
 
-    await waitSendGap();
-
+    // SK11 order: prefer known @lid / provided JID before bare @c.us (No LID).
+    const mappedLid = digits ? lidJidForPhone(digits) : "";
     const attempts: string[] = [];
     if (raw.includes("@")) {
       attempts.push(raw);
+    }
+    if (mappedLid) {
+      attempts.push(mappedLid);
     }
     if (digits) {
       attempts.push(`${digits}@c.us`);
@@ -389,6 +464,7 @@ export function createWhatsAppRuntime(
         return await afterSend(msg as { id?: { _serialized?: string; id?: string }; to?: string; from?: string });
       } catch (e) {
         lastErr = e instanceof Error ? e.message : "send failed";
+        console.warn("[wa] send attempt failed", chatId, lastErr);
         if (isDetachedFrameError(e)) {
           state.lastError = lastErr;
           void (async () => {
@@ -413,6 +489,7 @@ export function createWhatsAppRuntime(
         }
       } catch (e) {
         lastErr = e instanceof Error ? e.message : lastErr;
+        console.warn("[wa] getNumberId send failed", lastErr);
         if (isDetachedFrameError(e)) {
           state.lastError = lastErr;
           void (async () => {
@@ -544,8 +621,9 @@ export function createWhatsAppRuntime(
     state.sessionStatus = "disconnected";
     state.reconnectAttempt += 1;
     const exp = Math.min(5, Math.max(0, state.reconnectAttempt - 1));
-    const base = busy ? 8_000 : 2_000;
-    const delay = Math.min(60_000, base * 2 ** exp);
+    // EBUSY needs more headroom so Chromium can release SingletonLock (SK11 avoids in-process thrash).
+    const base = busy ? 12_000 : 2_000;
+    const delay = Math.min(90_000, base * 2 ** exp);
     console.warn(
       `[wa] reconnect scheduled in ${delay}ms (attempt=${state.reconnectAttempt}, reason=${reason})`,
     );
@@ -713,7 +791,11 @@ export function createWhatsAppRuntime(
         state.me = null;
       }
       console.log("[wa] ready", state.me || "");
-      void warmLidMapAndCatchUp(active);
+      if (config.catchUpEnabled) {
+        void warmLidMapAndCatchUp(active);
+      } else {
+        console.log("[wa] catch-up skipped (WA_CATCHUP_ENABLED=0)");
+      }
     });
 
     active.on("auth_failure", (msg: string) => {
@@ -763,6 +845,34 @@ export function createWhatsAppRuntime(
     );
   }
 
+  async function waitForSessionUnlocked(maxMs: number): Promise<boolean> {
+    if (maxMs <= 0) {
+      return true;
+    }
+    const resolved = path.resolve(process.cwd(), config.sessionDir);
+    const sessionFolder = path.join(resolved, `session-${config.clientId}`);
+    const lockPaths = [
+      path.join(sessionFolder, "SingletonLock"),
+      path.join(sessionFolder, "lockfile"),
+      path.join(resolved, "SingletonLock"),
+    ];
+    const started = Date.now();
+    while (Date.now() - started < maxMs) {
+      const existing = lockPaths.filter((p) => {
+        try {
+          return fs.existsSync(p);
+        } catch {
+          return false;
+        }
+      });
+      if (existing.length === 0) {
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    return false;
+  }
+
   async function bootClient(trigger = "start"): Promise<void> {
     if (intentionalStop || config.dryRun) {
       return;
@@ -777,6 +887,21 @@ export function createWhatsAppRuntime(
 
     try {
       await destroyClientQuietly();
+
+      const unlocked = await waitForSessionUnlocked(config.reconnectLockWaitMs);
+      if (!unlocked) {
+        const detail =
+          "SingletonLock still present after wait — Chrome may still hold the profile";
+        state.ready = false;
+        state.sessionStatus = "disconnected";
+        state.lastError = `EBUSY: ${detail}`;
+        console.error("[wa] initialize deferred", detail);
+        for (const line of sessionLockHints(config.sessionDir, config.clientId)) {
+          console.error("[wa] EBUSY recovery:", line);
+        }
+        scheduleReconnect("ebusy_lock_wait", true);
+        return;
+      }
 
       const active = new Client({
         authStrategy: new LocalAuth({

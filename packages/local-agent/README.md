@@ -23,6 +23,8 @@ See repo `.env.example`:
 | `WA_PAIR_TOKEN` | Token for `/pair` and `/status` (defaults to agent token) |
 | `WA_DRY_RUN` | `1` skips Chromium; useful for gateway wiring tests |
 | `SEND_GAP_MS` | Local min gap between sends (default `1500`) |
+| `WA_CATCHUP_ENABLED` | `0` skips ready-time LID warm + unread replay |
+| `WA_RECONNECT_LOCK_WAIT_MS` | Wait for SingletonLock clear before re-init (default `15000`) |
 
 ## Run
 
@@ -41,8 +43,9 @@ Windows full stack (agent + dual demos + path proxy):
 
 Open `http://127.0.0.1:8787/pair?token=<WA_PAIR_TOKEN>` to scan QR.
 
-- **Reconnect:** auto re-init on disconnect; LocalAuth session kept.
-- **EBUSY:** `.\scripts\recover-wa-session.ps1` (see ops guide).
+- **Reconnect:** auto re-init on disconnect; waits for SingletonLock; LocalAuth kept.
+- **LID:** disk map + `getContactLidAndPhone`; outbound prefers mapped `@lid` before `@c.us`.
+- **EBUSY:** `.\scripts\recover-wa-session.ps1` (see ops guide). Prefer OS KeepAlive over hard kills.
 - **Heartbeat:** cloud `agent.connected` requires heartbeat within 60s.
 
 Ops guide: [docs/ops-local.md](../../docs/ops-local.md) · 中文：[docs/ops-checklist-zh.md](../../docs/ops-checklist-zh.md).
