@@ -52,5 +52,27 @@ curl -s -X POST "$WA_GATEWAY_BASE_URL/v1/admin/projects" \
 
 Then set routing (phones/groups) as above. Inbound from Railway will hit ngrok → local `POST /inbound`.
 
+### Two demos, one free ngrok domain
+
+Free ngrok often allows **one** reserved HTTPS hostname. Run both demos locally and put `scripts/dual-demo-proxy.mjs` in front of ngrok:
+
+| Process | Port | Public path |
+|---------|------|-------------|
+| demo-a | `3089` (`DEMO_PORT` / `PORT`) | `https://<ngrok>/inbound` |
+| demo-b | `3091` | `https://<ngrok>/b/inbound` |
+| dual-demo-proxy | `3090` ← ngrok targets this | `/` → a, `/b/*` → b (prefix stripped) |
+
+```bash
+# terminals (keep local-agent + existing ngrok on 3090)
+DEMO_PORT=3089 PORT=3089 … node packages/demo-project/dist/index.js   # project A
+DEMO_PORT=3091 PORT=3091 … node packages/demo-project/dist/index.js   # project B
+node scripts/dual-demo-proxy.mjs   # PROXY_PORT=3090 DEMO_A_PORT=3089 DEMO_B_PORT=3091
+
+# project B webhook must include the /b prefix:
+# inboundWebhookUrl = https://xxxx.ngrok-free.app/b/inbound
+```
+
+One phone (or group JID) can belong to **only one active project** — `PUT /v1/routing` returns **409** `routing_conflict` on overlap.
+
 Onboarding: [docs/onboarding-project.md](../../docs/onboarding-project.md).  
 Dual-tenant smoke: [scripts/smoke-dual-tenant.sh](../../scripts/smoke-dual-tenant.sh).

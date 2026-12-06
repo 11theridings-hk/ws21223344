@@ -75,6 +75,8 @@ ngrok http 3091   # same as DEMO_PORT
 # inboundWebhookUrl = https://<subdomain>.ngrok-free.app/inbound  (step 1)
 ```
 
+**Two local demos / one free ngrok hostname:** free accounts often cannot open a second endpoint on the reserved domain. Run demo-a on `3089`, demo-b on `3091`, ngrok → `3090`, and `node scripts/dual-demo-proxy.mjs` so `/inbound` hits A and `/b/inbound` hits B. Register project B’s `inboundWebhookUrl` with the `/b` prefix. Details: `packages/demo-project/README.md`.
+
 ## 4. Verify
 
 ```bash
