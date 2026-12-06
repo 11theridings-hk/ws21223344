@@ -79,12 +79,13 @@ done
 curl -sf http://127.0.0.1:3091/health | grep -q demo-a
 curl -sf http://127.0.0.1:3092/health | grep -q demo-b
 
-echo "== conflict check (B claiming A's phone) =="
+echo "== group conflict check (B claiming A's group) =="
 code="$(curl -s -o /tmp/conflict.json -w '%{http_code}' -X PUT "$GW/v1/routing" \
   -H "authorization: Bearer $TOKEN_B" \
   -H "content-type: application/json" \
-  -d '{"allowedPhones":["85291110001"],"groups":[]}')"
+  -d '{"allowedPhones":["85292220002"],"groups":[{"jid":"120363000000001@g.us","label":"stolen"}]}')"
 test "$code" = "409"
+# Phone overlap is allowed (multi-eligible); keep exclusive phones for the inbound checks below.
 
 echo "== agent inbound routing =="
 IN_A="$(curl -sf -X POST "$GW/v1/agent/inbound" \
@@ -131,5 +132,34 @@ curl -sf -X POST "$GW/v1/messages" \
   -H "content-type: application/json" \
   -d '{"to":"85292220002","text":"from-b","idempotencyKey":"smoke-msg-b"}' \
   | grep -q '"projectId":"demo-b"'
+
+echo "== sticky multi-eligible switch =="
+curl -sf -X PUT "$GW/v1/routing" \
+  -H "authorization: Bearer $TOKEN_B" \
+  -H "content-type: application/json" \
+  -d '{"allowedPhones":["85292220002","85291110001"],"groups":[{"jid":"120363000000002@g.us","label":"B"}]}' \
+  >/dev/null
+
+NEED="$(curl -sf -X POST "$GW/v1/agent/inbound" \
+  -H "authorization: Bearer $AGENT" \
+  -H "content-type: application/json" \
+  -d '{"eventId":"smoke-need-1","chatType":"dm","chatId":"85291110001","senderPhone":"85291110001","text":"hello-multi"}')"
+echo "$NEED" | grep -q '"reason":"needs_project_switch"'
+echo "$NEED" | grep -q '"routed":false'
+
+SWITCH="$(curl -sf -X POST "$GW/v1/agent/inbound" \
+  -H "authorization: Bearer $AGENT" \
+  -H "content-type: application/json" \
+  -d '{"eventId":"smoke-sw-1","chatType":"dm","chatId":"85291110001","senderPhone":"85291110001","text":"轉#demo-b"}')"
+echo "$SWITCH" | grep -q '"reason":"project_switch"'
+echo "$SWITCH" | grep -q '"action":"bound"'
+echo "$SWITCH" | grep -q '"projectId":"demo-b"'
+
+IN_STICKY="$(curl -sf -X POST "$GW/v1/agent/inbound" \
+  -H "authorization: Bearer $AGENT" \
+  -H "content-type: application/json" \
+  -d '{"eventId":"smoke-sticky-1","chatType":"dm","chatId":"85291110001","senderPhone":"85291110001","text":"after-switch"}')"
+echo "$IN_STICKY" | grep -q '"projectId":"demo-b"'
+echo "$IN_STICKY" | grep -q '"routed":true'
 
 echo "SMOKE_DUAL_TENANT_OK"
