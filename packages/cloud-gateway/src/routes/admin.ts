@@ -20,7 +20,11 @@ import {
   rotateWebhookSecret,
   updateProject,
 } from "../repos/projects.js";
-import { getQueueMetrics } from "../repos/jobs.js";
+import {
+  getQueueMetrics,
+  requeueDeadJobs,
+  resetPacingGate,
+} from "../repos/jobs.js";
 import {
   getRouting,
   listActiveRouting,
@@ -381,6 +385,46 @@ export function createAdminRouter(config: AppConfig): Router {
         ok: true,
         metrics,
         note: "Outbound pacing is cloud-enforced; local agent only lease→send→ack.",
+      });
+    }),
+  );
+
+  router.post(
+    "/v1/admin/pacing/reset-gate",
+    admin,
+    asyncHandler(async (_req, res) => {
+      const pool = requirePool(config.databaseUrl);
+      const gate = await resetPacingGate(pool);
+      res.json({
+        ok: true,
+        gate,
+        note: "Global nextEligibleAt set to now; next lease can proceed immediately.",
+      });
+    }),
+  );
+
+  const RequeueDeadSchema = z.object({
+    destination: z.string().min(1).optional(),
+    limit: z.number().int().min(1).max(200).optional(),
+  });
+
+  router.post(
+    "/v1/admin/queue/requeue-dead",
+    admin,
+    asyncHandler(async (req, res) => {
+      const parsed = RequeueDeadSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid requeue payload", {
+          issues: parsed.error.issues,
+        });
+      }
+      const pool = requirePool(config.databaseUrl);
+      const result = await requeueDeadJobs(pool, parsed.data);
+      await resetPacingGate(pool);
+      res.json({
+        ok: true,
+        ...result,
+        note: "Dead jobs moved back to queued (attempts=0); pacing gate cleared.",
       });
     }),
   );

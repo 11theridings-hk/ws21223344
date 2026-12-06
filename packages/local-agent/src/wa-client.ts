@@ -60,6 +60,19 @@ function isBusyLockError(e: unknown): boolean {
   );
 }
 
+/** Puppeteer/wwebjs often keeps heartbeat "connected" while the page frame is dead. */
+function isDetachedFrameError(e: unknown): boolean {
+  const text = errorText(e).toLowerCase();
+  return (
+    text.includes("detached frame") ||
+    text.includes("target closed") ||
+    text.includes("session closed") ||
+    text.includes("protocol error") ||
+    text.includes("browser has disconnected") ||
+    text.includes("execution context was destroyed")
+  );
+}
+
 function sessionLockHints(sessionDir: string, clientId: string): string[] {
   const resolved = path.resolve(process.cwd(), sessionDir);
   const sessionFolder = path.join(resolved, `session-${clientId}`);
@@ -276,6 +289,14 @@ export function createWhatsAppRuntime(
         return await afterSend(msg as { id?: { _serialized?: string; id?: string }; to?: string; from?: string });
       } catch (e) {
         lastErr = e instanceof Error ? e.message : "send failed";
+        if (isDetachedFrameError(e)) {
+          state.lastError = lastErr;
+          void (async () => {
+            await destroyClientQuietly();
+            scheduleReconnect("detached_frame_send");
+          })();
+          return { ok: false, error: lastErr };
+        }
       }
     }
 
@@ -292,6 +313,14 @@ export function createWhatsAppRuntime(
         }
       } catch (e) {
         lastErr = e instanceof Error ? e.message : lastErr;
+        if (isDetachedFrameError(e)) {
+          state.lastError = lastErr;
+          void (async () => {
+            await destroyClientQuietly();
+            scheduleReconnect("detached_frame_send");
+          })();
+          return { ok: false, error: lastErr };
+        }
       }
     }
 
@@ -379,6 +408,12 @@ export function createWhatsAppRuntime(
     } catch (e) {
       console.error("[wa] handleIncoming error", e);
       state.lastError = e instanceof Error ? e.message : String(e);
+      if (isDetachedFrameError(e)) {
+        void (async () => {
+          await destroyClientQuietly();
+          scheduleReconnect("detached_frame_inbound");
+        })();
+      }
     }
   }
 

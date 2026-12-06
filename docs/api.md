@@ -41,6 +41,8 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (group exclusivity: **409** `routing_conflict`; phones may overlap) |
 | `GET` | `/v1/admin/usage?days=14` | Inbound/outbound counts + bytes by day/project |
 | `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, effective pacing |
+| `POST` | `/v1/admin/pacing/reset-gate` | Set global `nextEligibleAt` to now (unblock lease after WA recovery) |
+| `POST` | `/v1/admin/queue/requeue-dead` | `{ destination?, limit? }` — dead → queued, attempts=0; also clears pacing gate |
 | `PATCH` | `/v1/admin/pacing` | Persist + apply jitter/delay/rate knobs (DB overrides env) |
 | `GET` | `/v1/admin/alerts` | Resend alert settings (API key masked) |
 | `PATCH` | `/v1/admin/alerts` | Update alert settings / Resend key |

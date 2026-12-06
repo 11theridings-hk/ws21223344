@@ -407,3 +407,71 @@ export async function getQueueMetrics(
     config: pacing,
   };
 }
+
+/** Clear the global jitter gate so the next lease can proceed immediately. */
+export async function resetPacingGate(pool: Pool): Promise<{
+  nextEligibleAt: string | null;
+}> {
+  const result = await pool.query<PacingStateRow>(
+    `INSERT INTO pacing_state (id, next_eligible_at, updated_at)
+     VALUES ('global', now(), now())
+     ON CONFLICT (id) DO UPDATE SET
+       next_eligible_at = now(),
+       updated_at = now()
+     RETURNING *`,
+  );
+  return {
+    nextEligibleAt: result.rows[0]?.next_eligible_at?.toISOString() ?? null,
+  };
+}
+
+/** Re-queue dead (or optionally failed) jobs so the agent can retry after WA recovery. */
+export async function requeueDeadJobs(
+  pool: Pool,
+  input: { destination?: string; limit?: number } = {},
+): Promise<{ requeued: number; ids: string[] }> {
+  const limit = Math.min(200, Math.max(1, input.limit ?? 50));
+  const destination = input.destination
+    ? input.destination.replace(/\D/g, "")
+    : null;
+  const result = destination
+    ? await pool.query<{ id: string }>(
+        `UPDATE outbound_jobs
+         SET status = 'queued',
+             attempts = 0,
+             error = NULL,
+             leased_until = NULL,
+             available_at = now(),
+             updated_at = now()
+         WHERE id IN (
+           SELECT id FROM outbound_jobs
+           WHERE status = 'dead'
+             AND regexp_replace(destination, '\\D', '', 'g') = $1
+           ORDER BY updated_at DESC
+           LIMIT $2
+         )
+         RETURNING id`,
+        [destination, limit],
+      )
+    : await pool.query<{ id: string }>(
+        `UPDATE outbound_jobs
+         SET status = 'queued',
+             attempts = 0,
+             error = NULL,
+             leased_until = NULL,
+             available_at = now(),
+             updated_at = now()
+         WHERE id IN (
+           SELECT id FROM outbound_jobs
+           WHERE status = 'dead'
+           ORDER BY updated_at DESC
+           LIMIT $1
+         )
+         RETURNING id`,
+        [limit],
+      );
+  return {
+    requeued: result.rows.length,
+    ids: result.rows.map((r) => r.id),
+  };
+}
