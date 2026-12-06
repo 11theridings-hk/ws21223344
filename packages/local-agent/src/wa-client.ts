@@ -120,10 +120,71 @@ export function createWhatsAppRuntime(
   const recentIds = new Set<string>();
   /** WhatsApp multi-device often delivers DMs as @lid — map lid ↔ E.164 digits. */
   const lidToPhone = new Map<string, string>();
+  const lidMapPath = path.resolve(
+    process.cwd(),
+    config.sessionDir,
+    "lid-phone-map.json",
+  );
+  let lidMapSaveTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSendAt = 0;
   let intentionalStop = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let bootInFlight = false;
+
+  function loadLidPhoneMap(): void {
+    try {
+      if (!fs.existsSync(lidMapPath)) {
+        return;
+      }
+      const raw = JSON.parse(fs.readFileSync(lidMapPath, "utf8")) as unknown;
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+        return;
+      }
+      let n = 0;
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        const phone = digitsOnly(String(v || ""));
+        if (!k || phone.length < 8) {
+          continue;
+        }
+        lidToPhone.set(k, phone);
+        n += 1;
+      }
+      if (n > 0) {
+        console.log(`[wa] loaded ${n} lid↔phone map entries from disk`);
+      }
+    } catch (e) {
+      console.warn(
+        "[wa] lid-phone-map load failed",
+        e instanceof Error ? e.message : e,
+      );
+    }
+  }
+
+  function flushLidPhoneMap(): void {
+    try {
+      fs.mkdirSync(path.dirname(lidMapPath), { recursive: true });
+      const obj: Record<string, string> = {};
+      for (const [k, v] of lidToPhone.entries()) {
+        obj[k] = v;
+      }
+      fs.writeFileSync(lidMapPath, `${JSON.stringify(obj, null, 0)}\n`, "utf8");
+    } catch (e) {
+      console.warn(
+        "[wa] lid-phone-map save failed",
+        e instanceof Error ? e.message : e,
+      );
+    }
+  }
+
+  function schedulePersistLidPhoneMap(): void {
+    if (lidMapSaveTimer) {
+      return;
+    }
+    lidMapSaveTimer = setTimeout(() => {
+      lidMapSaveTimer = null;
+      flushLidPhoneMap();
+    }, 250);
+  }
 
   function rememberLidPhone(lidOrChatId: string, phone: string): void {
     const phoneDigits = digitsOnly(phone);
@@ -134,11 +195,25 @@ export function createWhatsAppRuntime(
     if (!raw) {
       return;
     }
-    lidToPhone.set(raw, phoneDigits);
     const lidDigits = digitsOnly(raw.includes("@") ? raw.split("@")[0]! : raw);
+    // Never map a LID identity onto itself — that poisons inbound as "phone".
+    if (lidDigits && lidDigits === phoneDigits) {
+      return;
+    }
+    let changed = false;
+    const setIfNew = (key: string) => {
+      if (!key) return;
+      if (lidToPhone.get(key) === phoneDigits) return;
+      lidToPhone.set(key, phoneDigits);
+      changed = true;
+    };
+    setIfNew(raw);
     if (lidDigits.length >= 8) {
-      lidToPhone.set(lidDigits, phoneDigits);
-      lidToPhone.set(`${lidDigits}@lid`, phoneDigits);
+      setIfNew(lidDigits);
+      setIfNew(`${lidDigits}@lid`);
+    }
+    if (changed) {
+      schedulePersistLidPhoneMap();
     }
   }
 
@@ -154,6 +229,8 @@ export function createWhatsAppRuntime(
     const lidDigits = digitsOnly(raw.includes("@") ? raw.split("@")[0]! : raw);
     return lidToPhone.get(lidDigits) || lidToPhone.get(`${lidDigits}@lid`) || "";
   }
+
+  loadLidPhoneMap();
 
   function rememberMessageId(id: string): boolean {
     if (!id) {
@@ -174,6 +251,10 @@ export function createWhatsAppRuntime(
 
   async function resolveSenderPhone(msg: Message): Promise<string> {
     const from = String(msg.from || "");
+    const fromLid = from.endsWith("@lid");
+    const fromLidDigits = fromLid
+      ? digitsOnly(from.includes("@") ? from.split("@")[0]! : from)
+      : "";
     const mapped = phoneFromLid(from);
     if (mapped) {
       return mapped;
@@ -184,6 +265,18 @@ export function createWhatsAppRuntime(
       return direct;
     }
 
+    const acceptPhone = (candidate: string): string => {
+      const phone = digitsOnly(candidate);
+      if (phone.length < 8) {
+        return "";
+      }
+      // getContact often returns the LID user id as "number" for @lid chats.
+      if (fromLid && fromLidDigits && phone === fromLidDigits) {
+        return "";
+      }
+      return phone;
+    };
+
     const data = (msg as Message & { _data?: Record<string, unknown> })._data || {};
     for (const key of [
       "senderPn",
@@ -191,27 +284,28 @@ export function createWhatsAppRuntime(
       "recipientPn",
       "resolvedRecipientPn",
     ] as const) {
-      const cand = phoneFromChatId(String(data[key] || ""));
-      if (cand.length >= 8) {
+      const rawVal = String(data[key] || "");
+      if (!rawVal || rawVal.includes("@lid")) {
+        continue;
+      }
+      const cand = acceptPhone(phoneFromChatId(rawVal) || rawVal);
+      if (cand) {
         rememberLidPhone(from, cand);
         return cand;
-      }
-      const d = digitsOnly(String(data[key] || ""));
-      if (d.length >= 8 && !String(data[key] || "").includes("@lid")) {
-        rememberLidPhone(from, d);
-        return d;
       }
     }
 
     try {
       const contact = await msg.getContact();
-      const n = digitsOnly(
-        String(contact?.number || contact?.id?.user || ""),
-      );
       const serialized = String(contact?.id?._serialized || "");
-      if (n.length >= 8 && !serialized.endsWith("@lid")) {
-        rememberLidPhone(from, n);
-        return n;
+      if (!serialized.endsWith("@lid")) {
+        const n = acceptPhone(
+          String(contact?.number || contact?.id?.user || ""),
+        );
+        if (n) {
+          rememberLidPhone(from, n);
+          return n;
+        }
       }
       const contactMapped = phoneFromLid(serialized);
       if (contactMapped) {
@@ -224,6 +318,12 @@ export function createWhatsAppRuntime(
       );
     }
 
+    if (fromLid && !mapped) {
+      console.warn(
+        "[wa] unresolved @lid sender — need prior outbound/map entry",
+        from,
+      );
+    }
     return direct;
   }
 
@@ -625,6 +725,13 @@ export function createWhatsAppRuntime(
   async function stop(): Promise<void> {
     intentionalStop = true;
     clearReconnectTimer();
+    if (lidMapSaveTimer) {
+      clearTimeout(lidMapSaveTimer);
+      lidMapSaveTimer = null;
+    }
+    if (lidToPhone.size > 0) {
+      flushLidPhoneMap();
+    }
     state.ready = false;
     state.sessionStatus = "disconnected";
     await destroyClientQuietly();
