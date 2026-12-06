@@ -6,7 +6,7 @@ Minimal business-project mock for multi-tenant verification (Phase 3). **Not SK1
 
 - `POST /inbound` — verifies cloud HMAC (`x-wa-timestamp` / `x-wa-signature`)
 - `POST /sync-routing` — `PUT /v1/routing` with `WA_ALLOWED_PHONES` / `WA_GROUPS` (**refuses empty** — will not wipe the cloud whitelist)
-- Auto-reply via `POST /v1/messages` (disable with `DEMO_AUTO_REPLY=0`)
+- Auto-reply via `POST /v1/messages` for text **and** inbound media (`raw.media` with `sizeBytes`/`type`/`url` or `dataBase64`; disable with `DEMO_AUTO_REPLY=0`)
 
 ## Two configs (A/B)
 

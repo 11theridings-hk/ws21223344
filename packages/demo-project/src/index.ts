@@ -7,6 +7,17 @@ import { hasRoutingToSync, loadConfig } from "./config.js";
 import { ProjectGatewayClient } from "./gateway.js";
 import { verifyWebhookSignature } from "./hmac.js";
 
+type InboundMedia = {
+  accepted?: boolean;
+  type?: string;
+  mimetype?: string;
+  filename?: string;
+  sizeBytes?: number;
+  url?: string;
+  dataBase64?: string;
+  reason?: string;
+};
+
 type InboundEvent = {
   eventId?: string;
   projectId?: string;
@@ -15,7 +26,30 @@ type InboundEvent = {
   senderPhone?: string | null;
   text?: string | null;
   timestamp?: string;
+  raw?: {
+    hasMedia?: boolean;
+    media?: InboundMedia;
+    [key: string]: unknown;
+  };
 };
+
+function describeMedia(media: InboundMedia | undefined): string | null {
+  if (!media) {
+    return null;
+  }
+  const type = media.type || media.mimetype || "unknown";
+  const size =
+    typeof media.sizeBytes === "number" ? `${media.sizeBytes}B` : "?B";
+  if (media.accepted) {
+    const where = media.url
+      ? `url=${media.url}`
+      : media.dataBase64
+        ? `base64=${media.dataBase64.length}chars`
+        : "no-payload";
+    return `media ok type=${type} size=${size} ${where}`;
+  }
+  return `media rejected type=${type} size=${size} reason=${media.reason || "unknown"}`;
+}
 
 const config = loadConfig();
 const gateway = new ProjectGatewayClient(config);
@@ -27,6 +61,8 @@ type RawBodyRequest = express.Request & { rawBody?: string };
 
 app.use(
   express.json({
+    // Cloud prefers media URL; base64 fallback can still approach ≤5MB binary.
+    limit: process.env.DEMO_JSON_BODY_LIMIT?.trim() || "8mb",
     verify: (req, _res, buf) => {
       (req as RawBodyRequest).rawBody = buf.toString("utf8");
     },
@@ -127,23 +163,38 @@ app.post("/inbound", async (req, res) => {
     return;
   }
 
+  const media = event.raw?.media;
+  const mediaSummary = describeMedia(media);
+
   console.log(
     `[demo ${config.projectId}] inbound`,
     event.chatType,
     event.senderPhone || event.chatId,
-    (event.text || "").slice(0, 80),
+    (event.text || "").slice(0, 80) || "(no text)",
+    mediaSummary || "",
   );
 
   let replyQueued: unknown = null;
-  if (config.autoReply && event.text && event.chatId) {
+  const shouldReply =
+    config.autoReply &&
+    event.chatId &&
+    Boolean(event.text || media);
+  if (shouldReply) {
     const replyTo =
       event.chatType === "group"
-        ? event.chatId
-        : event.senderPhone || event.chatId;
+        ? event.chatId!
+        : event.senderPhone || event.chatId!;
+    const parts: string[] = [`[${config.projectId}]`];
+    if (event.text) {
+      parts.push(`got: ${event.text.slice(0, 200)}`);
+    }
+    if (mediaSummary) {
+      parts.push(mediaSummary);
+    }
     try {
       replyQueued = await gateway.sendMessage({
         to: replyTo,
-        text: `[${config.projectId}] got: ${event.text.slice(0, 200)}`,
+        text: parts.join(" ").slice(0, 900),
         idempotencyKey: `reply-${eventId || Date.now()}`,
       });
     } catch (e) {
@@ -163,6 +214,16 @@ app.post("/inbound", async (req, res) => {
       chatId: event.chatId,
       senderPhone: event.senderPhone,
       text: event.text,
+      media: media
+        ? {
+            accepted: media.accepted,
+            type: media.type || media.mimetype,
+            sizeBytes: media.sizeBytes,
+            url: media.url,
+            hasBase64: Boolean(media.dataBase64),
+            reason: media.reason,
+          }
+        : undefined,
     },
     replyQueued,
   });

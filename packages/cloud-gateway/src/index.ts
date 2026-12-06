@@ -2,6 +2,10 @@ import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { startAlertWatcher } from "./alerts.js";
 import { closePool, getPool } from "./db.js";
+import {
+  startMediaStorePurge,
+  stopMediaStorePurge,
+} from "./media-store.js";
 import { migrateSchema } from "./migrate.js";
 import { initRuntimeSettings } from "./runtime-settings.js";
 
@@ -43,6 +47,7 @@ async function main() {
 
   await initRuntimeSettings(pool, config.pacing);
   const alertTimer = startAlertWatcher(pool);
+  startMediaStorePurge(config.mediaTtlMs);
 
   const app = createApp(config);
   const host = process.env.HOST?.trim() || "0.0.0.0";
@@ -50,7 +55,8 @@ async function main() {
   const server = app.listen(config.port, host, () => {
     // eslint-disable-next-line no-console
     console.log(
-      `cloud-gateway listening on ${host}:${config.port} (queue=${config.queueBackend})`,
+      `cloud-gateway listening on ${host}:${config.port} (queue=${config.queueBackend}` +
+        `; publicBaseUrl=${config.publicBaseUrl ?? "null→base64-fallback"})`,
     );
   });
 
@@ -58,6 +64,7 @@ async function main() {
     // eslint-disable-next-line no-console
     console.log(`shutting down (${signal})`);
     clearInterval(alertTimer);
+    stopMediaStorePurge();
     server.close();
     await closePool();
     process.exit(0);

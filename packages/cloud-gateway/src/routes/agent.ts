@@ -18,10 +18,8 @@ import {
   listStickyBindings,
   stickyMapFromList,
 } from "../repos/sticky.js";
-import {
-  bumpUsage,
-  extractInboundMediaBytes,
-} from "../repos/usage.js";
+import { bumpUsage } from "../repos/usage.js";
+import { prepareInboundMediaForWebhook } from "../media-store.js";
 import { getEffectivePacing } from "../runtime-settings.js";
 import { notifyAlertEvent } from "../alerts.js";
 import { normalizePhone } from "../phone.js";
@@ -286,6 +284,12 @@ export function createAgentRouter(config: AppConfig): Router {
         return;
       }
 
+      const prepared = prepareInboundMediaForWebhook(parsed.data.raw, {
+        publicBaseUrl: config.publicBaseUrl,
+        tmpDir: config.mediaTmpDir,
+        ttlMs: config.mediaTtlMs,
+      });
+
       const event = {
         eventId: parsed.data.eventId,
         projectId,
@@ -294,7 +298,7 @@ export function createAgentRouter(config: AppConfig): Router {
         senderPhone: parsed.data.senderPhone ?? null,
         text: parsed.data.text ?? null,
         timestamp: parsed.data.timestamp ?? new Date().toISOString(),
-        raw: parsed.data.raw,
+        raw: prepared.raw,
       };
 
       const body = JSON.stringify(event);
@@ -329,8 +333,9 @@ export function createAgentRouter(config: AppConfig): Router {
       }
 
       try {
-        const mediaBytes = extractInboundMediaBytes(parsed.data.raw);
-        await bumpUsage(pool, projectId, "inbound", { bytes: mediaBytes });
+        await bumpUsage(pool, projectId, "inbound", {
+          bytes: prepared.sizeBytes,
+        });
       } catch {
         // Metering must not fail inbound routing.
       }

@@ -10,6 +10,9 @@ export const ALLOWED_INBOUND_MIME = new Set([
 
 export type MediaStub = {
   accepted: boolean;
+  /** MIME type (plan: sizeBytes/type/url|base64). */
+  type?: string;
+  /** Alias of type for older consumers. */
   mimetype?: string;
   filename?: string;
   sizeBytes?: number;
@@ -30,6 +33,7 @@ export function evaluateInboundMedia(input: {
   if (!ALLOWED_INBOUND_MIME.has(mimetype)) {
     return {
       accepted: false,
+      type: mimetype,
       mimetype,
       filename: input.filename ?? undefined,
       reason: "mime_not_allowed",
@@ -41,7 +45,8 @@ export function evaluateInboundMedia(input: {
   if (sizeBytes <= 0) {
     return {
       accepted: false,
-      mimetype,
+      type: mimetype === "image/jpg" ? "image/jpeg" : mimetype,
+      mimetype: mimetype === "image/jpg" ? "image/jpeg" : mimetype,
       filename: input.filename ?? undefined,
       sizeBytes,
       reason: "empty_media",
@@ -50,16 +55,19 @@ export function evaluateInboundMedia(input: {
   if (sizeBytes > input.maxBytes) {
     return {
       accepted: false,
-      mimetype,
+      type: mimetype === "image/jpg" ? "image/jpeg" : mimetype,
+      mimetype: mimetype === "image/jpg" ? "image/jpeg" : mimetype,
       filename: input.filename ?? undefined,
       sizeBytes,
       reason: "media_too_large",
     };
   }
 
+  const type = mimetype === "image/jpg" ? "image/jpeg" : mimetype;
   return {
     accepted: true,
-    mimetype: mimetype === "image/jpg" ? "image/jpeg" : mimetype,
+    type,
+    mimetype: type,
     filename: input.filename ?? undefined,
     sizeBytes,
     dataBase64,

@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadPacingConfig, type PacingConfig } from "./pacing.js";
 
 export type AppConfig = {
@@ -9,7 +11,29 @@ export type AppConfig = {
   version: string;
   pacing: PacingConfig;
   onRailway: boolean;
+  /** Absolute public origin for temp media URLs (no trailing slash). */
+  publicBaseUrl: string | null;
+  mediaTmpDir: string;
+  mediaTtlMs: number;
+  /** JSON body limit for agent inbound (must fit ≤5MB media as base64). */
+  jsonBodyLimit: string;
 };
+
+function resolvePublicBaseUrl(env: NodeJS.ProcessEnv): string | null {
+  const explicit = (env.PUBLIC_BASE_URL || env.GATEWAY_PUBLIC_URL || "").trim();
+  if (explicit) {
+    return explicit.replace(/\/$/, "");
+  }
+  const railway =
+    (env.RAILWAY_PUBLIC_DOMAIN || env.RAILWAY_STATIC_URL || "").trim();
+  if (railway) {
+    if (/^https?:\/\//i.test(railway)) {
+      return railway.replace(/\/$/, "");
+    }
+    return `https://${railway.replace(/\/$/, "")}`;
+  }
+  return null;
+}
 
 function isLoopbackDatabaseUrl(url: string): boolean {
   try {
@@ -71,6 +95,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const queueBackend = env.QUEUE_BACKEND === "redis" ? "redis" : "postgres";
   const { databaseUrl, onRailway } = resolveDatabaseUrl(env);
 
+  const mediaTtlSeconds = Math.max(
+    60,
+    Number(env.MEDIA_TTL_SECONDS || String(60 * 60)),
+  );
+
   return {
     port: Number(env.PORT ?? "8080"),
     databaseUrl,
@@ -80,5 +109,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     version: env.npm_package_version ?? "0.0.0",
     pacing: loadPacingConfig(env),
     onRailway,
+    publicBaseUrl: resolvePublicBaseUrl(env),
+    mediaTmpDir:
+      env.MEDIA_TMP_DIR?.trim() ||
+      pathJoinDefaultMediaTmp(),
+    mediaTtlMs: mediaTtlSeconds * 1000,
+    // 5MB binary ≈ 6.7MB base64 + JSON envelope; keep headroom.
+    jsonBodyLimit: env.JSON_BODY_LIMIT?.trim() || "8mb",
   };
+}
+
+function pathJoinDefaultMediaTmp(): string {
+  return join(tmpdir(), "wa-gateway-media");
 }

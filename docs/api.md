@@ -65,9 +65,21 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 | Method | Path | Notes |
 |--------|------|-------|
 | `POST` | `/v1/agent/heartbeat` | Session status; refreshes health “connected” |
-| `POST` | `/v1/agent/inbound` | Route by phone whitelist or group JID; DM `轉#CODE` handled here (no webhook forward); else forward webhook + HMAC |
+| `POST` | `/v1/agent/inbound` | Route by phone whitelist or group JID; DM `轉#CODE` handled here (no webhook forward); else forward webhook + HMAC. Body limit ~8mb for ≤5MB media base64. Accepted media is temp-stored; webhook `raw.media` carries `sizeBytes`/`type`/`url` (or `dataBase64` fallback). |
 | `GET` | `/v1/agent/outbound/lease` | Global serial ≤1 job; may be empty with `skippedReason` (jitter/in_flight/caps) |
 | `POST` | `/v1/agent/outbound/{id}/ack` | `{ "result": "sent" \| "failed" }` — `sent` opens next jitter window |
 | `GET` | `/v1/agent/routing` | Merged phones/groups map (+ sticky / eligibility) for all active projects |
+| `GET` | `/v1/media/:id` | Temp inbound media bytes (opaque id, TTL; no auth). Needs `PUBLIC_BASE_URL` (or Railway public domain) for webhook URLs. |
+
+### Inbound media shape (`raw.media`)
+
+| Field | Notes |
+|-------|--------|
+| `accepted` | `true` only when MIME whitelist + ≤5MB |
+| `type` | MIME (`image/jpeg`, `image/png`, `application/pdf`, …); `mimetype` alias kept |
+| `sizeBytes` | Decoded byte length |
+| `url` | Preferred: `GET {PUBLIC_BASE_URL}/v1/media/{id}` |
+| `dataBase64` | Fallback when public base URL unset / store failed |
+| `filename` / `reason` | Optional |
 
 Sticky switch: [project-switch.md](./project-switch.md). Curl walkthrough: [phase-1-curl.md](./phase-1-curl.md). Pacing: [phase-4-pacing.md](./phase-4-pacing.md).

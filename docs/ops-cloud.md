@@ -20,6 +20,9 @@ Postgres initializes schema from `packages/cloud-gateway/sql/init.sql` (also app
 | `QUEUE_BACKEND` | `postgres` (MVP) |
 | `ADMIN_API_KEY` | Admin API |
 | `AGENT_TOKEN` | Local agent auth (home PC) |
+| `PUBLIC_BASE_URL` | Public HTTPS origin for inbound media temp URLs (`/v1/media/:id`). Falls back to `RAILWAY_PUBLIC_DOMAIN`. Without either, webhooks get `dataBase64` instead of `url`. |
+| `MEDIA_TTL_SECONDS` | Temp media TTL (default `3600`) |
+| `JSON_BODY_LIMIT` | Agent inbound JSON limit (default `8mb` for ≤5MB media) |
 | `JITTER_*` / rate caps | See [phase-4-pacing.md](./phase-4-pacing.md) |
 
 Local agent and demo-project stay **off** Railway (home PC / elsewhere). `contracts` is a library, not a service.

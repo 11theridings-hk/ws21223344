@@ -124,7 +124,11 @@ Only use `-WipeSession` when you accept scanning QR again.
 
 - Max **5MB**
 - MIME: JPEG/PNG, PDF, DOC, DOCX
-- Oversized / disallowed media is reported in inbound `raw.media` with `accepted: false`
+- Local agent uploads accepted bytes as `raw.media.dataBase64` (+ `type` / `sizeBytes`)
+- Cloud stores temp file and forwards webhook `raw.media` as **`sizeBytes` + `type` + `url`** (preferred). If `PUBLIC_BASE_URL` is unset, webhook keeps **`dataBase64`** instead of `url`.
+- Temp media: `GET /v1/media/:id` on the gateway (TTL, default 1h). Set `PUBLIC_BASE_URL` (or Railway public domain) so demos/projects can fetch.
+- Oversized / disallowed media is reported in inbound `raw.media` with `accepted: false` (+ `reason`)
+- Demo auto-reply acks media-only messages (mentions type/size/url|base64)
 
 ## Outbound queue retry / dead-letter (cloud)
 

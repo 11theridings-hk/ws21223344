@@ -5,6 +5,7 @@ import { createAdminRouter } from "./routes/admin.js";
 import { createAdminUiRouter } from "./routes/admin-ui.js";
 import { createAgentRouter } from "./routes/agent.js";
 import { createHealthRouter } from "./routes/health.js";
+import { createMediaRouter } from "./routes/media.js";
 import { createMessagesRouter } from "./routes/messages.js";
 import { createRoutingRouter } from "./routes/routing.js";
 
@@ -14,10 +15,12 @@ export function createApp(config: AppConfig) {
   app.set("trust proxy", 1);
   // Dynamic JSON must not 304 via weak ETags — browsers then get an empty body.
   app.set("etag", false);
-  app.use(express.json({ limit: "1mb" }));
+  // 8mb default: inbound media ≤5MB travels as base64 on POST /v1/agent/inbound.
+  app.use(express.json({ limit: config.jsonBodyLimit }));
 
   app.use(createAdminUiRouter());
   app.use(createHealthRouter(config));
+  app.use(createMediaRouter());
   app.use((req, res, next) => {
     if (req.path.startsWith("/v1/")) {
       res.setHeader("Cache-Control", "no-store");
