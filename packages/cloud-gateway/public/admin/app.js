@@ -1,3 +1,11 @@
+import {
+  applyStaticI18n,
+  getLocale,
+  loadStoredLocale,
+  setLocale,
+  t,
+} from "./i18n.js";
+
 const state = {
   authenticated: false,
   projects: [],
@@ -10,6 +18,12 @@ const state = {
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+function statusLabel(status) {
+  const key = `status.${status}`;
+  const translated = t(key);
+  return translated === key ? status || "—" : translated;
+}
 
 async function api(path, options = {}) {
   const { headers: optionHeaders, cache, ...rest } = options;
@@ -38,7 +52,9 @@ async function api(path, options = {}) {
   }
   // 304 / empty success bodies still count as ok for fetch; treat as soft miss.
   if (body == null) {
-    const err = new Error(`Empty response for ${path} (HTTP ${res.status})`);
+    const err = new Error(
+      t("err.emptyResponse", { path, status: res.status }),
+    );
     err.status = res.status;
     err.body = null;
     throw err;
@@ -76,7 +92,9 @@ function showApp() {
 }
 
 function setTab(name) {
-  $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  $$(".tab").forEach((tEl) =>
+    tEl.classList.toggle("active", tEl.dataset.tab === name),
+  );
   $$(".panel").forEach((p) =>
     p.classList.toggle("active", p.id === `panel-${name}`),
   );
@@ -85,7 +103,7 @@ function setTab(name) {
 function fmtTime(iso) {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleString("zh-HK", { hour12: false });
+    return new Date(iso).toLocaleString(getLocale(), { hour12: false });
   } catch {
     return iso;
   }
@@ -94,9 +112,9 @@ function fmtTime(iso) {
 function showSecret(lines) {
   const el = $("#secret-banner");
   el.hidden = false;
-  el.innerHTML = `<strong>Copy now — shown once</strong>${lines
-    .map((l) => `<div>${l.label}<code>${escapeHtml(l.value)}</code></div>`)
-    .join("")}<button type="button" class="btn tiny ghost" id="dismiss-secret">Dismiss</button>`;
+  el.innerHTML = `<strong>${escapeHtml(t("secret.copy"))}</strong>${lines
+    .map((l) => `<div>${escapeHtml(l.label)}<code>${escapeHtml(l.value)}</code></div>`)
+    .join("")}<button type="button" class="btn tiny ghost" id="dismiss-secret">${escapeHtml(t("secret.dismiss"))}</button>`;
   $("#dismiss-secret")?.addEventListener("click", () => {
     el.hidden = true;
     el.innerHTML = "";
@@ -109,6 +127,32 @@ function escapeHtml(s) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function emptyRow(colspan, message) {
+  return `<tr><td colspan="${colspan}" class="meta">${escapeHtml(message)}</td></tr>`;
+}
+
+function rerenderDynamic() {
+  if (!state.authenticated) return;
+  if (state.settings || state.metrics) renderOverview();
+  renderProjects();
+  renderRouting();
+  renderUsage();
+  renderSettings();
+}
+
+function switchLocale(next) {
+  if (next === getLocale()) return;
+  setLocale(next);
+  applyStaticI18n();
+  const projectDialog = $("#project-dialog");
+  if (projectDialog?.open) {
+    $("#project-dialog-title").textContent = state.editingProjectId
+      ? t("dialog.editProject", { id: state.editingProjectId })
+      : t("dialog.newProject");
+  }
+  rerenderDynamic();
 }
 
 async function refreshAll() {
@@ -138,39 +182,47 @@ function renderOverview() {
   const grid = $("#overview-grid");
   const items = [
     {
-      label: "Agent",
-      value: s?.agent?.connected ? "Online" : "Offline",
-      meta: `last ${fmtTime(s?.agent?.lastHeartbeatAt)} · ${s?.agent?.sessionStatus || "n/a"}`,
+      label: t("overview.agent"),
+      value: s?.agent?.connected ? t("overview.online") : t("overview.offline"),
+      meta: t("overview.agentMeta", {
+        time: fmtTime(s?.agent?.lastHeartbeatAt),
+        session: s?.agent?.sessionStatus || t("overview.na"),
+      }),
     },
     {
-      label: "Database",
-      value: s?.database?.ok ? "OK" : "Down",
-      meta: s?.onRailway ? "Railway" : "local",
+      label: t("overview.database"),
+      value: s?.database?.ok ? t("overview.dbOk") : t("overview.dbDown"),
+      meta: s?.onRailway ? "Railway" : t("overview.local"),
     },
     {
-      label: "Queued",
+      label: t("overview.queued"),
       value: String(depth.queued ?? 0),
-      meta: `leased ${depth.leased ?? 0}`,
+      meta: t("overview.leased", { n: depth.leased ?? 0 }),
     },
     {
-      label: "Dead letter",
+      label: t("overview.dead"),
       value: String(depth.dead ?? 0),
-      meta: `sent ${depth.sent ?? 0}`,
+      meta: t("overview.sent", { n: depth.sent ?? 0 }),
     },
     {
-      label: "Avg interval",
+      label: t("overview.avg"),
       value:
         m?.pacing?.avgIntervalMs != null
           ? `${m.pacing.avgIntervalMs} ms`
           : "—",
-      meta: `next eligible ${fmtTime(m?.pacing?.nextEligibleAt)}`,
+      meta: t("overview.nextEligible", {
+        time: fmtTime(m?.pacing?.nextEligibleAt),
+      }),
     },
     {
-      label: "Projects",
+      label: t("overview.projects"),
       value: String(state.projects.length),
-      meta: `${state.projects.filter((p) => p.status === "active").length} active`,
+      meta: t("overview.activeCount", {
+        n: state.projects.filter((p) => p.status === "active").length,
+      }),
     },
   ];
+  const loadError = grid.dataset.loadError;
   grid.innerHTML = items
     .map(
       (it) => `<article class="stat">
@@ -180,31 +232,38 @@ function renderOverview() {
     </article>`,
     )
     .join("");
+  if (loadError) {
+    grid.dataset.loadError = loadError;
+  }
 }
 
 function renderProjects() {
   const tbody = $("#projects-table tbody");
+  if (!state.projects.length) {
+    tbody.innerHTML = emptyRow(6, t("projects.empty"));
+    return;
+  }
   tbody.innerHTML = state.projects
     .map((p) => {
       return `<tr data-id="${escapeHtml(p.id)}">
         <td><code>${escapeHtml(p.id)}</code></td>
         <td>${escapeHtml(p.name)}</td>
-        <td><span class="status ${escapeHtml(p.status)}">${escapeHtml(p.status)}</span></td>
+        <td><span class="status ${escapeHtml(p.status)}">${escapeHtml(statusLabel(p.status))}</span></td>
         <td><code>${escapeHtml(p.inboundWebhookUrl)}</code></td>
         <td>${p.rateLimitPerMinute ?? "—"}</td>
         <td class="actions">
-          <button type="button" class="btn tiny ghost" data-act="edit">Edit</button>
-          <button type="button" class="btn tiny ghost" data-act="route">Routing</button>
-          <button type="button" class="btn tiny ghost" data-act="rotate-token">Rotate token</button>
-          <button type="button" class="btn tiny ghost" data-act="rotate-secret">Rotate webhook</button>
+          <button type="button" class="btn tiny ghost" data-act="edit">${escapeHtml(t("act.edit"))}</button>
+          <button type="button" class="btn tiny ghost" data-act="route">${escapeHtml(t("act.route"))}</button>
+          <button type="button" class="btn tiny ghost" data-act="rotate-token">${escapeHtml(t("act.rotateToken"))}</button>
+          <button type="button" class="btn tiny ghost" data-act="rotate-secret">${escapeHtml(t("act.rotateSecret"))}</button>
           ${
             p.status !== "paused"
-              ? `<button type="button" class="btn tiny ghost" data-act="pause">Pause</button>`
-              : `<button type="button" class="btn tiny ghost" data-act="activate">Activate</button>`
+              ? `<button type="button" class="btn tiny ghost" data-act="pause">${escapeHtml(t("act.pause"))}</button>`
+              : `<button type="button" class="btn tiny ghost" data-act="activate">${escapeHtml(t("act.activate"))}</button>`
           }
           ${
             p.status !== "revoked"
-              ? `<button type="button" class="btn tiny danger" data-act="revoke">Revoke</button>`
+              ? `<button type="button" class="btn tiny danger" data-act="revoke">${escapeHtml(t("act.revoke"))}</button>`
               : ""
           }
         </td>
@@ -217,6 +276,10 @@ function renderRouting() {
   const root = $("#routing-list");
   const snaps = state.routing?.snapshots || [];
   const merged = state.routing?.merged;
+  if (!snaps.length) {
+    root.innerHTML = `<p class="meta">${escapeHtml(t("routing.empty"))}</p>`;
+    return;
+  }
   root.innerHTML =
     snaps
       .map((s) => {
@@ -226,28 +289,38 @@ function renderRouting() {
         const groups = (s.routing.groups || [])
           .map(
             (g) =>
-              `<span class="pill">${escapeHtml(g.jid)}${g.label ? " · " + escapeHtml(g.label) : ""}${g.enabled === false ? " (off)" : ""}</span>`,
+              `<span class="pill">${escapeHtml(g.jid)}${g.label ? " · " + escapeHtml(g.label) : ""}${g.enabled === false ? escapeHtml(t("routing.off")) : ""}</span>`,
           )
           .join("");
         return `<article class="route-block">
           <header>
             <h3>${escapeHtml(s.project.name)} <code>${escapeHtml(s.project.id)}</code>
-              <span class="status ${escapeHtml(s.project.status)}">${escapeHtml(s.project.status)}</span>
+              <span class="status ${escapeHtml(s.project.status)}">${escapeHtml(statusLabel(s.project.status))}</span>
             </h3>
-            <button type="button" class="btn tiny ghost" data-route-edit="${escapeHtml(s.project.id)}">Edit</button>
+            <button type="button" class="btn tiny ghost" data-route-edit="${escapeHtml(s.project.id)}">${escapeHtml(t("act.edit"))}</button>
           </header>
-          <p class="meta">version ${s.routing.version} · updated ${fmtTime(s.routing.updatedAt)}</p>
-          <p><strong>Phones</strong></p>
+          <p class="meta">${escapeHtml(
+            t("routing.version", {
+              version: s.routing.version,
+              updated: fmtTime(s.routing.updatedAt),
+            }),
+          )}</p>
+          <p><strong>${escapeHtml(t("routing.phones"))}</strong></p>
           <div class="pill-row">${phones || "<span class='pill'>—</span>"}</div>
-          <p><strong>Groups</strong></p>
+          <p><strong>${escapeHtml(t("routing.groups"))}</strong></p>
           <div class="pill-row">${groups || "<span class='pill'>—</span>"}</div>
         </article>`;
       })
       .join("") +
     (merged
       ? `<div class="merged-map">
-          <h3>Merged active map</h3>
-          <p>${Object.keys(merged.phones || {}).length} phones · ${Object.keys(merged.groups || {}).length} groups</p>
+          <h3>${escapeHtml(t("routing.merged"))}</h3>
+          <p>${escapeHtml(
+            t("routing.mergedMeta", {
+              phones: Object.keys(merged.phones || {}).length,
+              groups: Object.keys(merged.groups || {}).length,
+            }),
+          )}</p>
           <div class="pill-row">
             ${Object.entries(merged.phones || {})
               .map(
@@ -275,14 +348,31 @@ function fmtBytes(n) {
 
 function renderUsage() {
   const u = state.usage;
-  if (!u) return;
+  if (!u) {
+    $("#usage-summary").innerHTML = `<p class="meta">${escapeHtml(t("usage.empty"))}</p>`;
+    $("#usage-chart").innerHTML = "";
+    $("#usage-table tbody").innerHTML = emptyRow(6, t("usage.empty"));
+    return;
+  }
   $("#usage-summary").innerHTML = `
-    <div class="stat"><p class="label">Inbound</p><p class="value">${u.totals.inbound}</p><p class="meta">${fmtBytes(u.totals.inboundBytes)} · ${u.from} → ${u.to}</p></div>
-    <div class="stat"><p class="label">Outbound</p><p class="value">${u.totals.outbound}</p><p class="meta">${fmtBytes(u.totals.outboundBytes)} · ${u.days} days</p></div>
+    <div class="stat"><p class="label">${escapeHtml(t("usage.inbound"))}</p><p class="value">${u.totals.inbound}</p><p class="meta">${escapeHtml(fmtBytes(u.totals.inboundBytes))} · ${escapeHtml(u.from)} → ${escapeHtml(u.to)}</p></div>
+    <div class="stat"><p class="label">${escapeHtml(t("usage.outbound"))}</p><p class="value">${u.totals.outbound}</p><p class="meta">${escapeHtml(
+      t("usage.daysMeta", {
+        bytes: fmtBytes(u.totals.outboundBytes),
+        days: u.days,
+      }),
+    )}</p></div>
     ${(u.byProject || [])
       .map(
         (p) =>
-          `<div class="stat"><p class="label">${escapeHtml(p.projectId)}</p><p class="value">${p.inbound + p.outbound}</p><p class="meta">in ${p.inbound} (${fmtBytes(p.inboundBytes)}) · out ${p.outbound} (${fmtBytes(p.outboundBytes)})</p></div>`,
+          `<div class="stat"><p class="label">${escapeHtml(p.projectId)}</p><p class="value">${p.inbound + p.outbound}</p><p class="meta">${escapeHtml(
+            t("usage.projectMeta", {
+              inbound: p.inbound,
+              inBytes: fmtBytes(p.inboundBytes),
+              outbound: p.outbound,
+              outBytes: fmtBytes(p.outboundBytes),
+            }),
+          )}</p></div>`,
       )
       .join("")}`;
 
@@ -295,20 +385,30 @@ function renderUsage() {
   }
   const days = [...byDayAgg.values()];
   const max = Math.max(1, ...days.map((d) => d.inbound + d.outbound));
-  $("#usage-chart").innerHTML = days
-    .map((d) => {
-      const inH = Math.round((d.inbound / max) * 100);
-      const outH = Math.round((d.outbound / max) * 100);
-      return `<div class="bar-group" title="${d.day}: in ${d.inbound} / out ${d.outbound}">
+  $("#usage-chart").innerHTML = days.length
+    ? days
+        .map((d) => {
+          const inH = Math.round((d.inbound / max) * 100);
+          const outH = Math.round((d.outbound / max) * 100);
+          return `<div class="bar-group" title="${escapeHtml(
+            t("usage.barTitle", {
+              day: d.day,
+              inbound: d.inbound,
+              outbound: d.outbound,
+            }),
+          )}">
         <div class="bar in" style="height:${inH}%"></div>
         <div class="bar out" style="height:${outH}%"></div>
       </div>`;
-    })
-    .join("");
+        })
+        .join("")
+    : `<p class="meta">${escapeHtml(t("usage.emptyDays"))}</p>`;
 
-  $("#usage-table tbody").innerHTML = (u.byDay || [])
-    .map(
-      (r) => `<tr>
+  const rows = u.byDay || [];
+  $("#usage-table tbody").innerHTML = rows.length
+    ? rows
+        .map(
+          (r) => `<tr>
       <td>${escapeHtml(r.day)}</td>
       <td><code>${escapeHtml(r.projectId)}</code></td>
       <td>${r.inbound}</td>
@@ -316,13 +416,17 @@ function renderUsage() {
       <td>${fmtBytes(r.inboundBytes)}</td>
       <td>${fmtBytes(r.outboundBytes)}</td>
     </tr>`,
-    )
-    .join("");
+        )
+        .join("")
+    : emptyRow(6, t("usage.emptyDays"));
 }
 
 function renderSettings() {
   const s = state.settings;
-  if (!s) return;
+  if (!s) {
+    $("#settings-body").innerHTML = `<p class="meta">${escapeHtml(t("settings.empty"))}</p>`;
+    return;
+  }
   const pc = s.pacingConfig || {};
   const al = s.alerts || {};
   const envRows = Object.entries(s.env || {})
@@ -331,65 +435,74 @@ function renderSettings() {
         `<div>${escapeHtml(k)}</div><div>${escapeHtml(String(v))}</div>`,
     )
     .join("");
+  const yes = t("settings.yes");
+  const no = t("settings.no");
   $("#settings-body").innerHTML = `
     <section class="settings-section">
-      <h3>Agent / health</h3>
+      <h3>${escapeHtml(t("settings.agent"))}</h3>
       <div class="env-grid">
-        <div>connected</div><div>${s.agent?.connected ? "true" : "false"}</div>
-        <div>sessionStatus</div><div>${escapeHtml(s.agent?.sessionStatus || "—")}</div>
-        <div>lastHeartbeatAt</div><div>${fmtTime(s.agent?.lastHeartbeatAt)}</div>
-        <div>qrNeeded</div><div>${s.agent?.qrNeeded ? "true" : "false"}</div>
-        <div>database.ok</div><div>${s.database?.ok ? "true" : "false"}</div>
-        <div>service</div><div>${escapeHtml(s.service)} ${escapeHtml(s.version)}</div>
+        <div>${escapeHtml(t("settings.connected"))}</div><div>${s.agent?.connected ? yes : no}</div>
+        <div>${escapeHtml(t("settings.sessionStatus"))}</div><div>${escapeHtml(s.agent?.sessionStatus || "—")}</div>
+        <div>${escapeHtml(t("settings.lastHeartbeat"))}</div><div>${fmtTime(s.agent?.lastHeartbeatAt)}</div>
+        <div>${escapeHtml(t("settings.qrNeeded"))}</div><div>${s.agent?.qrNeeded ? yes : no}</div>
+        <div>${escapeHtml(t("settings.dbOk"))}</div><div>${s.database?.ok ? yes : no}</div>
+        <div>${escapeHtml(t("settings.service"))}</div><div>${escapeHtml(s.service)} ${escapeHtml(s.version)}</div>
       </div>
     </section>
     <section class="settings-section">
-      <h3>Pacing (persisted)</h3>
+      <h3>${escapeHtml(t("settings.pacing"))}</h3>
       <p class="meta">${escapeHtml(s.pacingNote || "")}</p>
       <form id="pacing-form" class="dialog-form" style="padding:0;box-shadow:none;border:0">
         <div class="env-grid">
-          <label>jitterMinMs <input name="jitterMinMs" type="number" min="0" value="${pc.jitterMinMs ?? ""}" /></label>
-          <label>jitterMaxMs <input name="jitterMaxMs" type="number" min="0" value="${pc.jitterMaxMs ?? ""}" /></label>
-          <label>minReplyDelayMs <input name="minReplyDelayMs" type="number" min="0" value="${pc.minReplyDelayMs ?? ""}" /></label>
-          <label>projectRatePerMinute <input name="projectRatePerMinute" type="number" min="1" value="${pc.projectRatePerMinute ?? ""}" /></label>
-          <label>globalRatePerHour <input name="globalRatePerHour" type="number" min="1" value="${pc.globalRatePerHour ?? ""}" /></label>
-          <label>globalRatePerDay <input name="globalRatePerDay" type="number" min="1" value="${pc.globalRatePerDay ?? ""}" /></label>
-          <label>maxAttempts <input name="maxAttempts" type="number" min="1" value="${pc.maxAttempts ?? ""}" /></label>
-          <label>depthSlowdownEvery <input name="depthSlowdownEvery" type="number" min="1" value="${pc.depthSlowdownEvery ?? ""}" /></label>
-          <label>depthSlowdownMs <input name="depthSlowdownMs" type="number" min="0" value="${pc.depthSlowdownMs ?? ""}" /></label>
-          <label>depthSlowdownCapMs <input name="depthSlowdownCapMs" type="number" min="0" value="${pc.depthSlowdownCapMs ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.jitterMin"))} <input name="jitterMinMs" type="number" min="0" value="${pc.jitterMinMs ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.jitterMax"))} <input name="jitterMaxMs" type="number" min="0" value="${pc.jitterMaxMs ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.minReply"))} <input name="minReplyDelayMs" type="number" min="0" value="${pc.minReplyDelayMs ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.projectRate"))} <input name="projectRatePerMinute" type="number" min="1" value="${pc.projectRatePerMinute ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.globalHour"))} <input name="globalRatePerHour" type="number" min="1" value="${pc.globalRatePerHour ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.globalDay"))} <input name="globalRatePerDay" type="number" min="1" value="${pc.globalRatePerDay ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.maxAttempts"))} <input name="maxAttempts" type="number" min="1" value="${pc.maxAttempts ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.depthEvery"))} <input name="depthSlowdownEvery" type="number" min="1" value="${pc.depthSlowdownEvery ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.depthMs"))} <input name="depthSlowdownMs" type="number" min="0" value="${pc.depthSlowdownMs ?? ""}" /></label>
+          <label>${escapeHtml(t("settings.depthCap"))} <input name="depthSlowdownCapMs" type="number" min="0" value="${pc.depthSlowdownCapMs ?? ""}" /></label>
         </div>
-        <p class="meta">Live: lastSent ${fmtTime(s.pacing?.lastSentAt)} · next ${fmtTime(s.pacing?.nextEligibleAt)} · avg ${s.pacing?.avgIntervalMs ?? "—"} ms · depth ${escapeHtml(JSON.stringify(s.queueDepth || {}))}</p>
+        <p class="meta">${escapeHtml(
+          t("settings.pacingLive", {
+            last: fmtTime(s.pacing?.lastSentAt),
+            next: fmtTime(s.pacing?.nextEligibleAt),
+            avg: s.pacing?.avgIntervalMs ?? "—",
+            depth: JSON.stringify(s.queueDepth || {}),
+          }),
+        )}</p>
         <div class="dialog-actions" style="justify-content:flex-start">
-          <button type="submit" class="btn primary">Save pacing</button>
+          <button type="submit" class="btn primary">${escapeHtml(t("settings.savePacing"))}</button>
         </div>
         <p id="pacing-msg" class="form-error" hidden></p>
       </form>
     </section>
     <section class="settings-section">
-      <h3>Alerts (Resend)</h3>
+      <h3>${escapeHtml(t("settings.alerts"))}</h3>
       <form id="alerts-form" class="dialog-form" style="padding:0;box-shadow:none;border:0">
-        <label class="inline-field"><input name="enabled" type="checkbox" ${al.enabled ? "checked" : ""} /> Enable email alerts</label>
-        <label>From email <input name="fromEmail" type="email" value="${escapeHtml(al.fromEmail || "")}" placeholder="alerts@yourdomain.com" /></label>
-        <label>To emails (comma-separated) <input name="toEmails" value="${escapeHtml((al.toEmails || []).join(", "))}" placeholder="ops@example.com" /></label>
-        <label>Resend API key ${al.resendApiKeySet ? "(set — leave blank to keep)" : "(not set)"}
+        <label class="inline-field"><input name="enabled" type="checkbox" ${al.enabled ? "checked" : ""} /> ${escapeHtml(t("settings.enableAlerts"))}</label>
+        <label>${escapeHtml(t("settings.fromEmail"))} <input name="fromEmail" type="email" value="${escapeHtml(al.fromEmail || "")}" placeholder="alerts@yourdomain.com" /></label>
+        <label>${escapeHtml(t("settings.toEmails"))} <input name="toEmails" value="${escapeHtml((al.toEmails || []).join(", "))}" placeholder="ops@example.com" /></label>
+        <label>${escapeHtml(al.resendApiKeySet ? t("settings.resendKeySet") : t("settings.resendKeyUnset"))}
           <input name="resendApiKey" type="password" autocomplete="off" placeholder="${al.resendApiKeySet ? "••••••••" : "re_..."}" />
         </label>
-        <label class="inline-field"><input name="clearKey" type="checkbox" /> Clear stored API key</label>
-        <label class="inline-field"><input name="notifyAgentOffline" type="checkbox" ${al.notifyAgentOffline !== false ? "checked" : ""} /> Agent offline / stale heartbeat</label>
-        <label class="inline-field"><input name="notifyQrNeeded" type="checkbox" ${al.notifyQrNeeded !== false ? "checked" : ""} /> QR / re-pair needed</label>
-        <label class="inline-field"><input name="notifyDeadLetter" type="checkbox" ${al.notifyDeadLetter !== false ? "checked" : ""} /> Dead-letter jobs</label>
-        <label>Cooldown minutes <input name="cooldownMinutes" type="number" min="1" value="${al.cooldownMinutes ?? 15}" /></label>
+        <label class="inline-field"><input name="clearKey" type="checkbox" /> ${escapeHtml(t("settings.clearKey"))}</label>
+        <label class="inline-field"><input name="notifyAgentOffline" type="checkbox" ${al.notifyAgentOffline !== false ? "checked" : ""} /> ${escapeHtml(t("settings.notifyOffline"))}</label>
+        <label class="inline-field"><input name="notifyQrNeeded" type="checkbox" ${al.notifyQrNeeded !== false ? "checked" : ""} /> ${escapeHtml(t("settings.notifyQr"))}</label>
+        <label class="inline-field"><input name="notifyDeadLetter" type="checkbox" ${al.notifyDeadLetter !== false ? "checked" : ""} /> ${escapeHtml(t("settings.notifyDead"))}</label>
+        <label>${escapeHtml(t("settings.cooldown"))} <input name="cooldownMinutes" type="number" min="1" value="${al.cooldownMinutes ?? 15}" /></label>
         <div class="dialog-actions" style="justify-content:flex-start;gap:0.5rem">
-          <button type="submit" class="btn primary">Save alerts</button>
-          <button type="button" class="btn ghost" id="alerts-test-btn">Run evaluator once</button>
+          <button type="submit" class="btn primary">${escapeHtml(t("settings.saveAlerts"))}</button>
+          <button type="button" class="btn ghost" id="alerts-test-btn">${escapeHtml(t("settings.testAlerts"))}</button>
         </div>
         <p id="alerts-msg" class="form-error" hidden></p>
       </form>
     </section>
     <section class="settings-section">
-      <h3>Env-safe config</h3>
-      <div class="env-grid">${envRows}</div>
+      <h3>${escapeHtml(t("settings.env"))}</h3>
+      <div class="env-grid">${envRows || `<div>—</div><div>${escapeHtml(t("settings.envEmpty"))}</div>`}</div>
     </section>`;
 
   $("#pacing-form")?.addEventListener("submit", async (e) => {
@@ -419,7 +532,7 @@ function renderSettings() {
       });
       msg.hidden = false;
       msg.style.color = "var(--ok)";
-      msg.textContent = "Pacing saved and applied.";
+      msg.textContent = t("settings.pacingSaved");
       await refreshAll();
     } catch (err) {
       msg.hidden = false;
@@ -455,7 +568,7 @@ function renderSettings() {
       });
       msg.hidden = false;
       msg.style.color = "var(--ok)";
-      msg.textContent = "Alert settings saved.";
+      msg.textContent = t("settings.alertsSaved");
       await refreshAll();
     } catch (err) {
       msg.hidden = false;
@@ -473,7 +586,7 @@ function renderSettings() {
       });
       msg.hidden = false;
       msg.style.color = "var(--ok)";
-      msg.textContent = out.message || "Evaluator ran.";
+      msg.textContent = out.message || t("settings.evaluatorRan");
     } catch (err) {
       msg.hidden = false;
       msg.style.color = "var(--bad)";
@@ -486,7 +599,9 @@ function openProjectDialog(project = null) {
   const dialog = $("#project-dialog");
   const form = $("#project-form");
   state.editingProjectId = project?.id || null;
-  $("#project-dialog-title").textContent = project ? `Edit ${project.id}` : "New project";
+  $("#project-dialog-title").textContent = project
+    ? t("dialog.editProject", { id: project.id })
+    : t("dialog.newProject");
   form.id.value = project?.id || "";
   form.id.disabled = Boolean(project);
   form.name.value = project?.name || "";
@@ -523,13 +638,15 @@ async function enterConsole() {
       grid.dataset.loadError = "1";
       grid.insertAdjacentHTML(
         "afterbegin",
-        `<article class="stat"><p class="label">Load error</p><p class="value">!</p><p class="meta">${escapeHtml(err.message || "refresh failed")}</p></article>`,
+        `<article class="stat"><p class="label">${escapeHtml(t("overview.loadError"))}</p><p class="value">!</p><p class="meta">${escapeHtml(err.message || t("overview.refreshFailed"))}</p></article>`,
       );
     }
   }
 }
 
 async function boot() {
+  loadStoredLocale();
+  applyStaticI18n();
   try {
     const session = await api("/v1/admin/session");
     if (!session.authenticated) {
@@ -538,9 +655,15 @@ async function boot() {
     }
     await enterConsole();
   } catch (err) {
-    showLogin(err.message || "Unable to check session");
+    showLogin(err.message || t("err.session"));
   }
 }
+
+document.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-locale]");
+  if (!btn) return;
+  switchLocale(btn.getAttribute("data-locale"));
+});
 
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -553,14 +676,14 @@ $("#login-form").addEventListener("submit", async (e) => {
       body: JSON.stringify({ apiKey }),
     });
     if (!session.authenticated) {
-      showLogin("Login failed");
+      showLogin(t("err.login"));
       return;
     }
     await enterConsole();
   } catch (err) {
     // Only revert to the login card when the session POST itself failed.
     if (!state.authenticated) {
-      showLogin(err.message || "Login failed");
+      showLogin(err.message || t("err.login"));
     }
   } finally {
     if (submitBtn) submitBtn.disabled = false;
@@ -609,8 +732,8 @@ $("#project-form").addEventListener("submit", async (e) => {
         body: JSON.stringify(payload),
       });
       showSecret([
-        { label: "Project token", value: created.token },
-        { label: "Webhook secret", value: created.inboundWebhookSecret },
+        { label: t("secret.token"), value: created.token },
+        { label: t("secret.webhook"), value: created.inboundWebhookSecret },
       ]);
       setTab("projects");
     }
@@ -651,7 +774,11 @@ $("#routing-form").addEventListener("submit", async (e) => {
     box.hidden = false;
     const conflicts = err.body?.details?.conflicts;
     box.textContent = conflicts
-      ? `Conflict: ${conflicts.map((c) => `${c.kind} ${c.value} → ${c.existingProjectId}`).join("; ")}`
+      ? t("routing.conflict", {
+          detail: conflicts
+            .map((c) => `${c.kind} ${c.value} → ${c.existingProjectId}`)
+            .join("; "),
+        })
       : err.body?.message || err.message;
   }
 });
@@ -675,21 +802,21 @@ $("#projects-table").addEventListener("click", async (e) => {
       return;
     }
     if (act === "rotate-token") {
-      if (!confirm(`Rotate project token for ${id}?`)) return;
+      if (!confirm(t("confirm.rotateToken", { id }))) return;
       const out = await api(`/v1/admin/projects/${encodeURIComponent(id)}/rotate-token`, {
         method: "POST",
         body: "{}",
       });
-      showSecret([{ label: "New project token", value: out.token }]);
+      showSecret([{ label: t("secret.newToken"), value: out.token }]);
       return;
     }
     if (act === "rotate-secret") {
-      if (!confirm(`Rotate webhook secret for ${id}?`)) return;
+      if (!confirm(t("confirm.rotateSecret", { id }))) return;
       const out = await api(
         `/v1/admin/projects/${encodeURIComponent(id)}/rotate-webhook-secret`,
         { method: "POST", body: "{}" },
       );
-      showSecret([{ label: "New webhook secret", value: out.inboundWebhookSecret }]);
+      showSecret([{ label: t("secret.newWebhook"), value: out.inboundWebhookSecret }]);
       return;
     }
     if (act === "pause") {
@@ -705,7 +832,7 @@ $("#projects-table").addEventListener("click", async (e) => {
       });
     }
     if (act === "revoke") {
-      if (!confirm(`Revoke project ${id}? This cannot be undone from the UI.`)) return;
+      if (!confirm(t("confirm.revoke", { id }))) return;
       await api(`/v1/admin/projects/${encodeURIComponent(id)}`, {
         method: "PATCH",
         body: JSON.stringify({ status: "revoked" }),

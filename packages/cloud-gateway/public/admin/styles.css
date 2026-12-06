@@ -107,6 +107,47 @@ code {
   box-shadow: var(--shadow);
 }
 
+.login-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: -0.35rem 0 0.85rem;
+}
+
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.locale-switch {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.85);
+  overflow: hidden;
+}
+
+.locale-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.35rem 0.65rem;
+  cursor: pointer;
+}
+
+.locale-btn + .locale-btn {
+  border-left: 1px solid var(--line);
+}
+
+.locale-btn.active,
+.locale-btn[aria-pressed="true"] {
+  background: rgba(15, 107, 92, 0.12);
+  color: var(--accent);
+}
+
 .login-panel h1 {
   margin: 0.55rem 0 0.4rem;
   font-family: var(--font-display);

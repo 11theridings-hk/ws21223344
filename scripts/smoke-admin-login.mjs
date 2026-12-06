@@ -267,12 +267,14 @@ if (etagMode) {
   // CSS / HTML guards
   const css = fs.readFileSync(path.join(adminRoot, "styles.css"), "utf8");
   const js = fs.readFileSync(path.join(adminRoot, "app.js"), "utf8");
+  const i18n = fs.readFileSync(path.join(adminRoot, "i18n.js"), "utf8");
   const html = fs.readFileSync(path.join(adminRoot, "index.html"), "utf8");
   const checks = [
     ["css hidden !important", /\[hidden\][\s\S]*display:\s*none\s*!important/.test(css)],
     ["js cache no-store", /cache:\s*cache \?\? "no-store"/.test(js)],
     ["js enterConsole", /async function enterConsole/.test(js)],
-    ["js empty body guard", /Empty response for/.test(js)],
+    ["js empty body guard", /err\.emptyResponse/.test(js) && /Empty response for/.test(i18n)],
+    ["i18n locale toggle", /wa_admin_locale/.test(i18n) && html.includes('data-locale="zh-HK"')],
     ["html is-hidden", html.includes('class="login-view is-hidden"')],
   ];
   for (const [name, ok] of checks) {

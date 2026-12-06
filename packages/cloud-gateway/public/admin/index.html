@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-HK">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>WA Gateway · Admin</title>
+    <title>WA Gateway · 管理控制台</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -17,11 +17,16 @@
 
     <section id="login-view" class="login-view is-hidden" hidden>
       <div class="login-panel">
+        <div class="login-toolbar">
+          <div class="locale-switch" data-i18n-aria="lang.aria" role="group">
+            <button type="button" class="locale-btn active" data-locale="zh-HK" aria-pressed="true" data-i18n="lang.zh">中文</button>
+            <button type="button" class="locale-btn" data-locale="en" aria-pressed="false" data-i18n="lang.en">English</button>
+          </div>
+        </div>
         <p class="brand-mark">WA Gateway</p>
-        <h1>Cloud admin</h1>
-        <p class="lede">
-          Manage projects, routing sources, usage, and pacing for the multi-project
-          WhatsApp gateway.
+        <h1 data-i18n="login.title">雲端管理</h1>
+        <p class="lede" data-i18n="login.lede">
+          管理多專案 WhatsApp Gateway 的專案、路由來源、用量與節奏參數。
         </p>
         <form id="login-form" class="login-form">
           <label for="api-key">ADMIN_API_KEY</label>
@@ -31,14 +36,16 @@
             type="password"
             autocomplete="current-password"
             required
-            placeholder="Paste Railway admin key"
+            data-i18n-placeholder="login.placeholder"
+            placeholder="貼上 Railway 管理金鑰"
           />
-          <button type="submit" class="btn primary">Enter console</button>
+          <button type="submit" class="btn primary" data-i18n="login.submit">進入控制台</button>
           <p id="login-error" class="form-error" role="alert" hidden></p>
         </form>
-        <p class="hint">
-          Session cookie lasts 7 days. You can also call APIs with
-          <code>Authorization: Bearer &lt;ADMIN_API_KEY&gt;</code>.
+        <p class="hint" data-i18n-html="login.hint">
+          工作階段 cookie 有效期 7 日。亦可直接以
+          <code>Authorization: Bearer &lt;ADMIN_API_KEY&gt;</code>
+          呼叫 API。
         </p>
       </div>
     </section>
@@ -47,23 +54,29 @@
       <header class="topbar">
         <div class="brand-block">
           <p class="brand-mark">WA Gateway</p>
-          <p class="brand-sub">Cloud admin console</p>
+          <p class="brand-sub" data-i18n="brand.sub">雲端管理控制台</p>
         </div>
-        <nav class="tabs" aria-label="Admin sections">
-          <button type="button" class="tab active" data-tab="overview">Overview</button>
-          <button type="button" class="tab" data-tab="projects">Projects</button>
-          <button type="button" class="tab" data-tab="routing">Routing</button>
-          <button type="button" class="tab" data-tab="usage">Usage</button>
-          <button type="button" class="tab" data-tab="settings">Settings</button>
+        <nav class="tabs" data-i18n-aria="nav.aria" aria-label="管理分頁">
+          <button type="button" class="tab active" data-tab="overview" data-i18n="nav.overview">總覽</button>
+          <button type="button" class="tab" data-tab="projects" data-i18n="nav.projects">專案</button>
+          <button type="button" class="tab" data-tab="routing" data-i18n="nav.routing">路由</button>
+          <button type="button" class="tab" data-tab="usage" data-i18n="nav.usage">用量</button>
+          <button type="button" class="tab" data-tab="settings" data-i18n="nav.settings">設定</button>
         </nav>
-        <button type="button" id="logout-btn" class="btn ghost">Sign out</button>
+        <div class="topbar-actions">
+          <div class="locale-switch" data-i18n-aria="lang.aria" role="group">
+            <button type="button" class="locale-btn active" data-locale="zh-HK" aria-pressed="true" data-i18n="lang.zh">中文</button>
+            <button type="button" class="locale-btn" data-locale="en" aria-pressed="false" data-i18n="lang.en">English</button>
+          </div>
+          <button type="button" id="logout-btn" class="btn ghost" data-i18n="nav.logout">登出</button>
+        </div>
       </header>
 
       <main class="main">
         <section id="panel-overview" class="panel active">
           <header class="panel-head">
-            <h2>Overview</h2>
-            <p>Agent health, queue depth, and recent pacing — refreshed with the page.</p>
+            <h2 data-i18n="overview.title">總覽</h2>
+            <p data-i18n="overview.lede">Agent 狀態、佇列深度與近期節奏——與頁面一併重新整理。</p>
           </header>
           <div class="overview-grid" id="overview-grid"></div>
         </section>
@@ -71,22 +84,22 @@
         <section id="panel-projects" class="panel">
           <header class="panel-head row">
             <div>
-              <h2>Projects</h2>
-              <p>Create, pause, revoke, and rotate secrets. Tokens show once.</p>
+              <h2 data-i18n="projects.title">專案</h2>
+              <p data-i18n="projects.lede">建立、暫停、撤銷與旋轉密鑰。Token 只會顯示一次。</p>
             </div>
-            <button type="button" class="btn primary" id="new-project-btn">New project</button>
+            <button type="button" class="btn primary" id="new-project-btn" data-i18n="projects.new">新增專案</button>
           </header>
           <div id="secret-banner" class="secret-banner" hidden></div>
           <div class="table-wrap">
             <table id="projects-table">
               <thead>
                 <tr>
-                  <th>ID</th>
-                  <th>Name</th>
-                  <th>Status</th>
-                  <th>Webhook</th>
-                  <th>Rate/min</th>
-                  <th>Actions</th>
+                  <th data-i18n="projects.th.id">ID</th>
+                  <th data-i18n="projects.th.name">名稱</th>
+                  <th data-i18n="projects.th.status">狀態</th>
+                  <th data-i18n="projects.th.webhook">Webhook</th>
+                  <th data-i18n="projects.th.rate">每分鐘上限</th>
+                  <th data-i18n="projects.th.actions">操作</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -96,10 +109,10 @@
 
         <section id="panel-routing" class="panel">
           <header class="panel-head">
-            <h2>Routing sources</h2>
-            <p>
-              Allowed phones and group JIDs per project. Conflicts with another
-              <em>active</em> project return 409.
+            <h2 data-i18n="routing.title">路由來源</h2>
+            <p data-i18n-html="routing.lede">
+              各專案允許的電話與群組 JID。與另一個
+              <em>啟用中</em>專案衝突時會回傳 409。
             </p>
           </header>
           <div id="routing-list" class="routing-list"></div>
@@ -108,14 +121,14 @@
         <section id="panel-usage" class="panel">
           <header class="panel-head row">
             <div>
-              <h2>Usage metering</h2>
-              <p>
-                Message counts plus media/traffic bytes (inbound media sizeBytes;
-                outbound UTF-8 text length for MVP).
+              <h2 data-i18n="usage.title">用量計量</h2>
+              <p data-i18n="usage.lede">
+                訊息則數加上媒體／流量位元組（入站媒體 sizeBytes；出站暫以 UTF-8
+                文字長度計算）。
               </p>
             </div>
             <label class="inline-field">
-              Days
+              <span data-i18n="usage.days">日數</span>
               <select id="usage-days">
                 <option value="7">7</option>
                 <option value="14" selected>14</option>
@@ -124,17 +137,17 @@
             </label>
           </header>
           <div id="usage-summary" class="usage-summary"></div>
-          <div class="chart" id="usage-chart" aria-label="Usage chart"></div>
+          <div class="chart" id="usage-chart" data-i18n-aria="usage.chartAria" aria-label="用量圖表"></div>
           <div class="table-wrap">
             <table id="usage-table">
               <thead>
                 <tr>
-                  <th>Day</th>
-                  <th>Project</th>
-                  <th>Inbound</th>
-                  <th>Outbound</th>
-                  <th>In bytes</th>
-                  <th>Out bytes</th>
+                  <th data-i18n="usage.th.day">日期</th>
+                  <th data-i18n="usage.th.project">專案</th>
+                  <th data-i18n="usage.th.in">入站</th>
+                  <th data-i18n="usage.th.out">出站</th>
+                  <th data-i18n="usage.th.inBytes">入站位元組</th>
+                  <th data-i18n="usage.th.outBytes">出站位元組</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -144,10 +157,9 @@
 
         <section id="panel-settings" class="panel">
           <header class="panel-head">
-            <h2>Settings</h2>
-            <p>
-              Edit pacing (persisted in Postgres) and Resend alerts. Secret values
-              are never shown in full.
+            <h2 data-i18n="settings.title">設定</h2>
+            <p data-i18n="settings.lede">
+              編輯節奏參數（寫入 Postgres）與 Resend 告警。密鑰不會完整顯示。
             </p>
           </header>
           <div id="settings-body" class="settings-body"></div>
@@ -157,33 +169,36 @@
 
     <dialog id="project-dialog">
       <form method="dialog" id="project-form" class="dialog-form">
-        <h3 id="project-dialog-title">New project</h3>
-        <label>ID <input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" /></label>
-        <label>Name <input name="name" required /></label>
-        <label>Inbound webhook URL <input name="inboundWebhookUrl" type="url" required /></label>
-        <label>Rate limit / min <input name="rateLimitPerMinute" type="number" min="1" placeholder="optional" /></label>
+        <h3 id="project-dialog-title">新增專案</h3>
+        <label><span data-i18n="dialog.id">ID</span> <input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" /></label>
+        <label><span data-i18n="dialog.name">名稱</span> <input name="name" required /></label>
+        <label><span data-i18n="dialog.webhook">入站 webhook URL</span> <input name="inboundWebhookUrl" type="url" required /></label>
+        <label>
+          <span data-i18n="dialog.rate">每分鐘速率上限</span>
+          <input name="rateLimitPerMinute" type="number" min="1" data-i18n-placeholder="dialog.ratePlaceholder" placeholder="選填" />
+        </label>
         <div class="dialog-actions">
-          <button type="submit" value="cancel" class="btn ghost">Cancel</button>
-          <button type="submit" value="save" class="btn primary">Save</button>
+          <button type="submit" value="cancel" class="btn ghost" data-i18n="dialog.cancel">取消</button>
+          <button type="submit" value="save" class="btn primary" data-i18n="dialog.save">儲存</button>
         </div>
       </form>
     </dialog>
 
     <dialog id="routing-dialog">
       <form method="dialog" id="routing-form" class="dialog-form">
-        <h3>Edit routing · <span id="routing-project-id"></span></h3>
+        <h3><span data-i18n="routing.editTitle">編輯路由 · </span><span id="routing-project-id"></span></h3>
         <label>
-          Allowed phones (one per line)
+          <span data-i18n="routing.phonesLabel">允許電話（每行一個）</span>
           <textarea name="phones" rows="6" placeholder="85291110001"></textarea>
         </label>
         <label>
-          Groups (jid|label per line)
+          <span data-i18n="routing.groupsLabel">群組（每行 jid|標籤）</span>
           <textarea name="groups" rows="5" placeholder="120363...@g.us|Ops room"></textarea>
         </label>
         <p id="routing-error" class="form-error" hidden></p>
         <div class="dialog-actions">
-          <button type="submit" value="cancel" class="btn ghost">Cancel</button>
-          <button type="submit" value="save" class="btn primary">Save routing</button>
+          <button type="submit" value="cancel" class="btn ghost" data-i18n="dialog.cancel">取消</button>
+          <button type="submit" value="save" class="btn primary" data-i18n="routing.save">儲存路由</button>
         </div>
       </form>
     </dialog>

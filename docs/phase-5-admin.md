@@ -9,6 +9,10 @@ Served by the same Railway `cloud-gateway` service (no extra deploy).
 | Railway (live) | `https://wa-bot-2424242.up.railway.app/admin/` |
 | Local | `http://localhost:8080/admin/` |
 
+## Language
+
+UI is bilingual (**zh-HK** default + **English**). Toggle **中文 / English** on the login panel and top bar. Preference is stored in `localStorage` key `wa_admin_locale`. API paths, JSON fields, and status values in requests stay English.
+
 ## Login
 
 1. Open `/admin/`.
@@ -88,6 +92,6 @@ Optional Railway note: no `RESEND_API_KEY` env required — key lives in admin D
 
 ## Railway redeploy
 
-Push to `main` (or redeploy the existing cloud-gateway service). Boot still runs `sql/init.sql` (idempotent) and creates `usage_daily` if missing. No new env vars required beyond existing `ADMIN_API_KEY`.
+Push to `main` (or redeploy the existing cloud-gateway service). Static admin assets under `packages/cloud-gateway/public/admin/` (including `i18n.js`) ship with the image — no new env vars. Boot still runs `sql/init.sql` (idempotent). Hard-refresh `/admin/` after deploy if the browser cached old JS/CSS.
 
 Chinese ops checklist: [ops-checklist-zh.md](./ops-checklist-zh.md).
