@@ -109,7 +109,10 @@
           <header class="panel-head row">
             <div>
               <h2>Usage metering</h2>
-              <p>Inbound routed events and outbound sent messages by day / project.</p>
+              <p>
+                Message counts plus media/traffic bytes (inbound media sizeBytes;
+                outbound UTF-8 text length for MVP).
+              </p>
             </div>
             <label class="inline-field">
               Days
@@ -130,6 +133,8 @@
                   <th>Project</th>
                   <th>Inbound</th>
                   <th>Outbound</th>
+                  <th>In bytes</th>
+                  <th>Out bytes</th>
                 </tr>
               </thead>
               <tbody></tbody>
@@ -140,7 +145,10 @@
         <section id="panel-settings" class="panel">
           <header class="panel-head">
             <h2>Settings</h2>
-            <p>Env-safe config only — secret values are never shown.</p>
+            <p>
+              Edit pacing (persisted in Postgres) and Resend alerts. Secret values
+              are never shown in full.
+            </p>
           </header>
           <div id="settings-body" class="settings-body"></div>
         </section>

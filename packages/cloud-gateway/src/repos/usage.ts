@@ -6,25 +6,30 @@ export async function bumpUsage(
   pool: Pool,
   projectId: string,
   direction: UsageDirection,
-  at: Date = new Date(),
+  opts: { bytes?: number; at?: Date } = {},
 ): Promise<void> {
-  const day = at.toISOString().slice(0, 10);
+  const day = (opts.at ?? new Date()).toISOString().slice(0, 10);
+  const bytes = Math.max(0, Math.floor(opts.bytes ?? 0));
   if (direction === "inbound") {
     await pool.query(
-      `INSERT INTO usage_daily (day, project_id, inbound_count, outbound_count)
-       VALUES ($1::date, $2, 1, 0)
+      `INSERT INTO usage_daily (
+         day, project_id, inbound_count, outbound_count, inbound_bytes, outbound_bytes
+       ) VALUES ($1::date, $2, 1, 0, $3, 0)
        ON CONFLICT (day, project_id) DO UPDATE SET
-         inbound_count = usage_daily.inbound_count + 1`,
-      [day, projectId],
+         inbound_count = usage_daily.inbound_count + 1,
+         inbound_bytes = usage_daily.inbound_bytes + EXCLUDED.inbound_bytes`,
+      [day, projectId, bytes],
     );
     return;
   }
   await pool.query(
-    `INSERT INTO usage_daily (day, project_id, inbound_count, outbound_count)
-     VALUES ($1::date, $2, 0, 1)
+    `INSERT INTO usage_daily (
+       day, project_id, inbound_count, outbound_count, inbound_bytes, outbound_bytes
+     ) VALUES ($1::date, $2, 0, 1, 0, $3)
      ON CONFLICT (day, project_id) DO UPDATE SET
-       outbound_count = usage_daily.outbound_count + 1`,
-    [day, projectId],
+       outbound_count = usage_daily.outbound_count + 1,
+       outbound_bytes = usage_daily.outbound_bytes + EXCLUDED.outbound_bytes`,
+    [day, projectId, bytes],
   );
 }
 
@@ -33,6 +38,8 @@ export type UsageDayRow = {
   projectId: string;
   inbound: number;
   outbound: number;
+  inboundBytes: number;
+  outboundBytes: number;
 };
 
 export type UsageSummary = {
@@ -44,8 +51,15 @@ export type UsageSummary = {
     projectId: string;
     inbound: number;
     outbound: number;
+    inboundBytes: number;
+    outboundBytes: number;
   }>;
-  totals: { inbound: number; outbound: number };
+  totals: {
+    inbound: number;
+    outbound: number;
+    inboundBytes: number;
+    outboundBytes: number;
+  };
 };
 
 export async function getUsageSummary(
@@ -58,18 +72,21 @@ export async function getUsageSummary(
     project_id: string;
     inbound_count: string;
     outbound_count: string;
+    inbound_bytes: string;
+    outbound_bytes: string;
   }>(
     `SELECT to_char(day, 'YYYY-MM-DD') AS day,
             project_id,
             inbound_count::text,
-            outbound_count::text
+            outbound_count::text,
+            inbound_bytes::text,
+            outbound_bytes::text
      FROM usage_daily
      WHERE day >= (CURRENT_DATE - ($1::int - 1))
      ORDER BY day ASC, project_id ASC`,
     [clamped],
   );
 
-  // Backfill outbound from sent jobs when usage_daily is sparse (pre-Phase-5 history).
   const sent = await pool.query<{
     day: string;
     project_id: string;
@@ -95,6 +112,8 @@ export async function getUsageSummary(
       projectId: row.project_id,
       inbound: Number(row.inbound_count),
       outbound: Number(row.outbound_count),
+      inboundBytes: Number(row.inbound_bytes),
+      outboundBytes: Number(row.outbound_bytes),
     });
   }
   for (const row of sent.rows) {
@@ -108,9 +127,10 @@ export async function getUsageSummary(
         projectId: row.project_id,
         inbound: 0,
         outbound: sentCount,
+        inboundBytes: 0,
+        outboundBytes: 0,
       });
     } else if (existing.outbound < sentCount) {
-      // Prefer the higher of counter vs historical sent jobs.
       existing.outbound = sentCount;
     }
   }
@@ -123,20 +143,34 @@ export async function getUsageSummary(
 
   const projectTotals = new Map<
     string,
-    { projectId: string; inbound: number; outbound: number }
+    {
+      projectId: string;
+      inbound: number;
+      outbound: number;
+      inboundBytes: number;
+      outboundBytes: number;
+    }
   >();
   let inbound = 0;
   let outbound = 0;
+  let inboundBytes = 0;
+  let outboundBytes = 0;
   for (const row of byDay) {
     inbound += row.inbound;
     outbound += row.outbound;
+    inboundBytes += row.inboundBytes;
+    outboundBytes += row.outboundBytes;
     const cur = projectTotals.get(row.projectId) ?? {
       projectId: row.projectId,
       inbound: 0,
       outbound: 0,
+      inboundBytes: 0,
+      outboundBytes: 0,
     };
     cur.inbound += row.inbound;
     cur.outbound += row.outbound;
+    cur.inboundBytes += row.inboundBytes;
+    cur.outboundBytes += row.outboundBytes;
     projectTotals.set(row.projectId, cur);
   }
 
@@ -153,6 +187,20 @@ export async function getUsageSummary(
     byProject: [...projectTotals.values()].sort((a, b) =>
       a.projectId.localeCompare(b.projectId),
     ),
-    totals: { inbound, outbound },
+    totals: { inbound, outbound, inboundBytes, outboundBytes },
   };
+}
+
+/** Extract inbound media byte size from agent inbound payload (raw.media.sizeBytes). */
+export function extractInboundMediaBytes(raw: unknown): number {
+  if (!raw || typeof raw !== "object") {
+    return 0;
+  }
+  const media = (raw as { media?: unknown }).media;
+  if (!media || typeof media !== "object") {
+    return 0;
+  }
+  const size = (media as { sizeBytes?: unknown }).sizeBytes;
+  const n = Number(size);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }

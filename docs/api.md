@@ -39,9 +39,13 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `POST` | `/v1/admin/projects/:id/rotate-webhook-secret` | New webhook secret (once) |
 | `GET` | `/v1/admin/routing` | All project routing + merged active map |
 | `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (same conflict rules) |
-| `GET` | `/v1/admin/usage?days=14` | Inbound/outbound metering by day/project |
-| `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, pacing config |
-| `GET` | `/v1/admin/settings` | Agent/health + pacing + env-safe config (no secret values) |
+| `GET` | `/v1/admin/usage?days=14` | Inbound/outbound counts + bytes by day/project |
+| `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, effective pacing |
+| `PATCH` | `/v1/admin/pacing` | Persist + apply jitter/delay/rate knobs (DB overrides env) |
+| `GET` | `/v1/admin/alerts` | Resend alert settings (API key masked) |
+| `PATCH` | `/v1/admin/alerts` | Update alert settings / Resend key |
+| `POST` | `/v1/admin/alerts/test` | Run alert evaluator once |
+| `GET` | `/v1/admin/settings` | Agent/health + effective pacing + alerts + env-safe config |
 
 Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or direct DB).
 

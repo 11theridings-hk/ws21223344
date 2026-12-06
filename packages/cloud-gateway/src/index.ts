@@ -1,7 +1,9 @@
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
+import { startAlertWatcher } from "./alerts.js";
 import { closePool, getPool } from "./db.js";
 import { migrateSchema } from "./migrate.js";
+import { initRuntimeSettings } from "./runtime-settings.js";
 
 function redactedDatabaseHost(url: string): string {
   try {
@@ -39,6 +41,9 @@ async function main() {
     process.exit(1);
   }
 
+  await initRuntimeSettings(pool, config.pacing);
+  const alertTimer = startAlertWatcher(pool);
+
   const app = createApp(config);
   const host = process.env.HOST?.trim() || "0.0.0.0";
 
@@ -52,6 +57,7 @@ async function main() {
   async function shutdown(signal: string) {
     // eslint-disable-next-line no-console
     console.log(`shutting down (${signal})`);
+    clearInterval(alertTimer);
     server.close();
     await closePool();
     process.exit(0);

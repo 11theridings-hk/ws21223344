@@ -29,6 +29,14 @@ import {
 } from "../repos/routing.js";
 import { getUsageSummary } from "../repos/usage.js";
 import { checkDatabase } from "../db.js";
+import {
+  applyAlertPatch,
+  applyPacingPatch,
+  getEffectivePacing,
+  getPublicAlerts,
+  pacingSourceNote,
+} from "../runtime-settings.js";
+import { evaluateAlerts } from "../alerts.js";
 
 const CreateProjectSchema = z.object({
   id: z
@@ -357,11 +365,113 @@ export function createAdminRouter(config: AppConfig): Router {
     admin,
     asyncHandler(async (_req, res) => {
       const pool = requirePool(config.databaseUrl);
-      const metrics = await getQueueMetrics(pool, config.pacing);
+      const pacing = getEffectivePacing();
+      const metrics = await getQueueMetrics(pool, pacing);
       res.json({
         ok: true,
         metrics,
         note: "Outbound pacing is cloud-enforced; local agent only lease→send→ack.",
+      });
+    }),
+  );
+
+  const PacingPatchSchema = z
+    .object({
+      jitterMinMs: z.number().int().min(0).max(120_000).optional(),
+      jitterMaxMs: z.number().int().min(0).max(120_000).optional(),
+      minReplyDelayMs: z.number().int().min(0).max(120_000).optional(),
+      projectRatePerMinute: z.number().int().min(1).max(1000).optional(),
+      globalRatePerHour: z.number().int().min(1).max(100_000).optional(),
+      globalRatePerDay: z.number().int().min(1).max(1_000_000).optional(),
+      maxAttempts: z.number().int().min(1).max(50).optional(),
+      depthSlowdownEvery: z.number().int().min(1).max(10_000).optional(),
+      depthSlowdownMs: z.number().int().min(0).max(60_000).optional(),
+      depthSlowdownCapMs: z.number().int().min(0).max(120_000).optional(),
+    })
+    .refine((v) => Object.keys(v).length > 0, {
+      message: "at least one pacing field required",
+    });
+
+  router.patch(
+    "/v1/admin/pacing",
+    admin,
+    asyncHandler(async (req, res) => {
+      const parsed = PacingPatchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid pacing patch", {
+          issues: parsed.error.issues,
+        });
+      }
+      if (
+        parsed.data.jitterMinMs !== undefined &&
+        parsed.data.jitterMaxMs !== undefined &&
+        parsed.data.jitterMaxMs < parsed.data.jitterMinMs
+      ) {
+        throw new HttpError(
+          400,
+          "invalid_body",
+          "jitterMaxMs must be >= jitterMinMs",
+        );
+      }
+      const pool = requirePool(config.databaseUrl);
+      const pacing = await applyPacingPatch(pool, parsed.data);
+      res.json({
+        ok: true,
+        pacing,
+        note: pacingSourceNote(),
+      });
+    }),
+  );
+
+  const AlertPatchSchema = z.object({
+    enabled: z.boolean().optional(),
+    resendApiKey: z.string().min(1).nullable().optional(),
+    fromEmail: z.union([z.string().email(), z.literal("")]).optional(),
+    toEmails: z.array(z.string().email()).optional(),
+    notifyAgentOffline: z.boolean().optional(),
+    notifyQrNeeded: z.boolean().optional(),
+    notifyDeadLetter: z.boolean().optional(),
+    cooldownMinutes: z.number().int().min(1).max(24 * 60).optional(),
+  });
+
+  router.get(
+    "/v1/admin/alerts",
+    admin,
+    asyncHandler(async (_req, res) => {
+      res.json({ ok: true, alerts: getPublicAlerts() });
+    }),
+  );
+
+  router.patch(
+    "/v1/admin/alerts",
+    admin,
+    asyncHandler(async (req, res) => {
+      const parsed = AlertPatchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid alert settings", {
+          issues: parsed.error.issues,
+        });
+      }
+      const pool = requirePool(config.databaseUrl);
+      const alerts = await applyAlertPatch(pool, parsed.data);
+      res.json({
+        ok: true,
+        alerts,
+        note: "Resend API key is stored server-side and never returned in full.",
+      });
+    }),
+  );
+
+  router.post(
+    "/v1/admin/alerts/test",
+    admin,
+    asyncHandler(async (_req, res) => {
+      const pool = requirePool(config.databaseUrl);
+      await evaluateAlerts(pool);
+      res.json({
+        ok: true,
+        message:
+          "Alert evaluator ran once (cooldown + config still apply). Check Resend dashboard / inbox.",
       });
     }),
   );
@@ -371,7 +481,8 @@ export function createAdminRouter(config: AppConfig): Router {
     admin,
     asyncHandler(async (_req, res) => {
       const pool = requirePool(config.databaseUrl);
-      const metrics = await getQueueMetrics(pool, config.pacing);
+      const pacing = getEffectivePacing();
+      const metrics = await getQueueMetrics(pool, pacing);
       const dbOk = await checkDatabase(config.databaseUrl);
       const agent = getAgentState();
       const connected =
@@ -393,21 +504,27 @@ export function createAdminRouter(config: AppConfig): Router {
             qrNeeded: agent.qrNeeded,
           },
           pacing: metrics.pacing,
-          pacingConfig: metrics.config,
+          pacingConfig: pacing,
+          pacingEnvDefaults: config.pacing,
+          pacingNote: pacingSourceNote(),
+          alerts: getPublicAlerts(),
           queueDepth: metrics.depth,
           env: {
             PORT: config.port,
             QUEUE_BACKEND: config.queueBackend,
-            JITTER_MIN_MS: config.pacing.jitterMinMs,
-            JITTER_MAX_MS: config.pacing.jitterMaxMs,
-            MIN_REPLY_DELAY_MS: config.pacing.minReplyDelayMs,
-            PROJECT_RATE_PER_MINUTE: config.pacing.projectRatePerMinute,
-            GLOBAL_RATE_PER_HOUR: config.pacing.globalRatePerHour,
-            GLOBAL_RATE_PER_DAY: config.pacing.globalRatePerDay,
-            MAX_SEND_ATTEMPTS: config.pacing.maxAttempts,
+            JITTER_MIN_MS: `${pacing.jitterMinMs} (effective)`,
+            JITTER_MAX_MS: `${pacing.jitterMaxMs} (effective)`,
+            MIN_REPLY_DELAY_MS: `${pacing.minReplyDelayMs} (effective)`,
+            PROJECT_RATE_PER_MINUTE: `${pacing.projectRatePerMinute} (effective)`,
+            GLOBAL_RATE_PER_HOUR: `${pacing.globalRatePerHour} (effective)`,
+            GLOBAL_RATE_PER_DAY: `${pacing.globalRatePerDay} (effective)`,
+            MAX_SEND_ATTEMPTS: `${pacing.maxAttempts} (effective)`,
             ADMIN_API_KEY: "(set)",
             AGENT_TOKEN: "(set)",
             DATABASE_URL: "(set, value hidden)",
+            RESEND_API_KEY: getPublicAlerts().resendApiKeySet
+              ? "(set in DB)"
+              : "(not set)",
           },
         },
       });

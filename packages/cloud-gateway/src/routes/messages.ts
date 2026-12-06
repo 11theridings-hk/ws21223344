@@ -6,6 +6,7 @@ import { HttpError } from "../errors.js";
 import { asyncHandler } from "../middleware.js";
 import { requirePool } from "../require-db.js";
 import { createOrGetJob, getJobById } from "../repos/jobs.js";
+import { getEffectivePacing } from "../runtime-settings.js";
 
 export function createMessagesRouter(config: AppConfig): Router {
   const router = Router();
@@ -24,13 +25,14 @@ export function createMessagesRouter(config: AppConfig): Router {
       }
 
       const pool = requirePool(config.databaseUrl);
+      const pacing = getEffectivePacing();
       const { job, created } = await createOrGetJob(pool, {
         projectId: project.id,
         idempotencyKey: parsed.data.idempotencyKey,
         to: parsed.data.to,
         text: parsed.data.text,
         priority: parsed.data.priority,
-        minReplyDelayMs: config.pacing.minReplyDelayMs,
+        minReplyDelayMs: pacing.minReplyDelayMs,
       });
 
       res.status(created ? 201 : 200).json({ ok: true, created, message: job });

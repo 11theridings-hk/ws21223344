@@ -80,8 +80,30 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
   inbound_count BIGINT NOT NULL DEFAULT 0,
   outbound_count BIGINT NOT NULL DEFAULT 0,
+  inbound_bytes BIGINT NOT NULL DEFAULT 0,
+  outbound_bytes BIGINT NOT NULL DEFAULT 0,
   PRIMARY KEY (day, project_id)
 );
 
+ALTER TABLE usage_daily ADD COLUMN IF NOT EXISTS inbound_bytes BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE usage_daily ADD COLUMN IF NOT EXISTS outbound_bytes BIGINT NOT NULL DEFAULT 0;
+
 CREATE INDEX IF NOT EXISTS usage_daily_day_idx
   ON usage_daily (day DESC);
+
+-- Phase 5: persisted gateway settings (pacing overrides + alert/Resend config)
+CREATE TABLE IF NOT EXISTS gateway_settings (
+  key TEXT PRIMARY KEY,
+  value JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS alert_log (
+  id BIGSERIAL PRIMARY KEY,
+  kind TEXT NOT NULL,
+  detail TEXT,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS alert_log_kind_sent_idx
+  ON alert_log (kind, sent_at DESC);

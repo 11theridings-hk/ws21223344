@@ -14,7 +14,12 @@ import {
   mergeRoutingForAgent,
   resolveProjectForInbound,
 } from "../repos/routing.js";
-import { bumpUsage } from "../repos/usage.js";
+import {
+  bumpUsage,
+  extractInboundMediaBytes,
+} from "../repos/usage.js";
+import { getEffectivePacing } from "../runtime-settings.js";
+import { notifyAlertEvent } from "../alerts.js";
 
 const HeartbeatSchema = z.object({
   sessionStatus: z
@@ -57,6 +62,22 @@ export function createAgentRouter(config: AppConfig): Router {
         sessionStatus: parsed.data.sessionStatus,
         qrNeeded: parsed.data.qrNeeded,
       });
+      if (
+        parsed.data.qrNeeded ||
+        parsed.data.sessionStatus === "qr" ||
+        parsed.data.sessionStatus === "disconnected"
+      ) {
+        const pool = requirePool(config.databaseUrl);
+        const kind =
+          parsed.data.sessionStatus === "disconnected"
+            ? "agent_offline"
+            : "qr_needed";
+        void notifyAlertEvent(
+          pool,
+          kind,
+          `heartbeat sessionStatus=${parsed.data.sessionStatus} qrNeeded=${Boolean(parsed.data.qrNeeded)} detail=${parsed.data.detail ?? ""}`,
+        ).catch(() => undefined);
+      }
       res.json({
         ok: true,
         received: parsed.data,
@@ -89,9 +110,10 @@ export function createAgentRouter(config: AppConfig): Router {
         Math.max(10, Number(req.query.leaseSeconds ?? "45") || 45),
       );
       const pool = requirePool(config.databaseUrl);
+      const pacing = getEffectivePacing();
       const { jobs, skippedReason } = await leaseJobs(
         pool,
-        config.pacing,
+        pacing,
         leaseSeconds,
       );
       res.json({
@@ -99,7 +121,7 @@ export function createAgentRouter(config: AppConfig): Router {
         jobs,
         leaseSeconds,
         serial: true,
-        maxInFlight: config.pacing.maxInFlight,
+        maxInFlight: pacing.maxInFlight,
         requestedLimit: requested,
         skippedReason: jobs.length ? undefined : skippedReason,
       });
@@ -117,11 +139,12 @@ export function createAgentRouter(config: AppConfig): Router {
         });
       }
       const pool = requirePool(config.databaseUrl);
+      const pacing = getEffectivePacing();
       const job = await ackJob(
         pool,
         String(req.params.id),
         parsed.data,
-        config.pacing,
+        pacing,
       );
       if (!job) {
         throw new HttpError(
@@ -132,10 +155,20 @@ export function createAgentRouter(config: AppConfig): Router {
       }
       if (parsed.data.result === "sent") {
         try {
-          await bumpUsage(pool, job.projectId, "outbound");
+          // Outbound is text/URL MVP — meter UTF-8 text bytes as traffic proxy.
+          const textBytes = Buffer.byteLength(job.payload.text || "", "utf8");
+          await bumpUsage(pool, job.projectId, "outbound", {
+            bytes: textBytes,
+          });
         } catch {
           // Metering must not fail the ack path.
         }
+      } else if (job.status === "dead") {
+        void notifyAlertEvent(
+          pool,
+          "dead_letter",
+          `job ${job.id} project=${job.projectId} attempts=${job.attempts} error=${job.error ?? ""}`,
+        ).catch(() => undefined);
       }
       res.json({ ok: true, message: job });
     }),
@@ -216,7 +249,8 @@ export function createAgentRouter(config: AppConfig): Router {
       }
 
       try {
-        await bumpUsage(pool, projectId, "inbound");
+        const mediaBytes = extractInboundMediaBytes(parsed.data.raw);
+        await bumpUsage(pool, projectId, "inbound", { bytes: mediaBytes });
       } catch {
         // Metering must not fail inbound routing.
       }

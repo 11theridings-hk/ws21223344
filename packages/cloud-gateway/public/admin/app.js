@@ -244,16 +244,23 @@ function renderRouting() {
       : "");
 }
 
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return `${v} B`;
+  if (v < 1024 * 1024) return `${(v / 1024).toFixed(1)} KB`;
+  return `${(v / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 function renderUsage() {
   const u = state.usage;
   if (!u) return;
   $("#usage-summary").innerHTML = `
-    <div class="stat"><p class="label">Inbound</p><p class="value">${u.totals.inbound}</p><p class="meta">${u.from} → ${u.to}</p></div>
-    <div class="stat"><p class="label">Outbound</p><p class="value">${u.totals.outbound}</p><p class="meta">${u.days} days</p></div>
+    <div class="stat"><p class="label">Inbound</p><p class="value">${u.totals.inbound}</p><p class="meta">${fmtBytes(u.totals.inboundBytes)} · ${u.from} → ${u.to}</p></div>
+    <div class="stat"><p class="label">Outbound</p><p class="value">${u.totals.outbound}</p><p class="meta">${fmtBytes(u.totals.outboundBytes)} · ${u.days} days</p></div>
     ${(u.byProject || [])
       .map(
         (p) =>
-          `<div class="stat"><p class="label">${escapeHtml(p.projectId)}</p><p class="value">${p.inbound + p.outbound}</p><p class="meta">in ${p.inbound} · out ${p.outbound}</p></div>`,
+          `<div class="stat"><p class="label">${escapeHtml(p.projectId)}</p><p class="value">${p.inbound + p.outbound}</p><p class="meta">in ${p.inbound} (${fmtBytes(p.inboundBytes)}) · out ${p.outbound} (${fmtBytes(p.outboundBytes)})</p></div>`,
       )
       .join("")}`;
 
@@ -284,6 +291,8 @@ function renderUsage() {
       <td><code>${escapeHtml(r.projectId)}</code></td>
       <td>${r.inbound}</td>
       <td>${r.outbound}</td>
+      <td>${fmtBytes(r.inboundBytes)}</td>
+      <td>${fmtBytes(r.outboundBytes)}</td>
     </tr>`,
     )
     .join("");
@@ -292,6 +301,8 @@ function renderUsage() {
 function renderSettings() {
   const s = state.settings;
   if (!s) return;
+  const pc = s.pacingConfig || {};
+  const al = s.alerts || {};
   const envRows = Object.entries(s.env || {})
     .map(
       ([k, v]) =>
@@ -311,19 +322,142 @@ function renderSettings() {
       </div>
     </section>
     <section class="settings-section">
-      <h3>Pacing readout</h3>
-      <div class="env-grid">
-        <div>lastSentAt</div><div>${fmtTime(s.pacing?.lastSentAt)}</div>
-        <div>nextEligibleAt</div><div>${fmtTime(s.pacing?.nextEligibleAt)}</div>
-        <div>avgIntervalMs</div><div>${s.pacing?.avgIntervalMs ?? "—"}</div>
-        <div>recentIntervalsMs</div><div>${escapeHtml(JSON.stringify(s.pacing?.recentIntervalsMs || []))}</div>
-        <div>queue depth</div><div>${escapeHtml(JSON.stringify(s.queueDepth || {}))}</div>
-      </div>
+      <h3>Pacing (persisted)</h3>
+      <p class="meta">${escapeHtml(s.pacingNote || "")}</p>
+      <form id="pacing-form" class="dialog-form" style="padding:0;box-shadow:none;border:0">
+        <div class="env-grid">
+          <label>jitterMinMs <input name="jitterMinMs" type="number" min="0" value="${pc.jitterMinMs ?? ""}" /></label>
+          <label>jitterMaxMs <input name="jitterMaxMs" type="number" min="0" value="${pc.jitterMaxMs ?? ""}" /></label>
+          <label>minReplyDelayMs <input name="minReplyDelayMs" type="number" min="0" value="${pc.minReplyDelayMs ?? ""}" /></label>
+          <label>projectRatePerMinute <input name="projectRatePerMinute" type="number" min="1" value="${pc.projectRatePerMinute ?? ""}" /></label>
+          <label>globalRatePerHour <input name="globalRatePerHour" type="number" min="1" value="${pc.globalRatePerHour ?? ""}" /></label>
+          <label>globalRatePerDay <input name="globalRatePerDay" type="number" min="1" value="${pc.globalRatePerDay ?? ""}" /></label>
+          <label>maxAttempts <input name="maxAttempts" type="number" min="1" value="${pc.maxAttempts ?? ""}" /></label>
+          <label>depthSlowdownEvery <input name="depthSlowdownEvery" type="number" min="1" value="${pc.depthSlowdownEvery ?? ""}" /></label>
+          <label>depthSlowdownMs <input name="depthSlowdownMs" type="number" min="0" value="${pc.depthSlowdownMs ?? ""}" /></label>
+          <label>depthSlowdownCapMs <input name="depthSlowdownCapMs" type="number" min="0" value="${pc.depthSlowdownCapMs ?? ""}" /></label>
+        </div>
+        <p class="meta">Live: lastSent ${fmtTime(s.pacing?.lastSentAt)} · next ${fmtTime(s.pacing?.nextEligibleAt)} · avg ${s.pacing?.avgIntervalMs ?? "—"} ms · depth ${escapeHtml(JSON.stringify(s.queueDepth || {}))}</p>
+        <div class="dialog-actions" style="justify-content:flex-start">
+          <button type="submit" class="btn primary">Save pacing</button>
+        </div>
+        <p id="pacing-msg" class="form-error" hidden></p>
+      </form>
+    </section>
+    <section class="settings-section">
+      <h3>Alerts (Resend)</h3>
+      <form id="alerts-form" class="dialog-form" style="padding:0;box-shadow:none;border:0">
+        <label class="inline-field"><input name="enabled" type="checkbox" ${al.enabled ? "checked" : ""} /> Enable email alerts</label>
+        <label>From email <input name="fromEmail" type="email" value="${escapeHtml(al.fromEmail || "")}" placeholder="alerts@yourdomain.com" /></label>
+        <label>To emails (comma-separated) <input name="toEmails" value="${escapeHtml((al.toEmails || []).join(", "))}" placeholder="ops@example.com" /></label>
+        <label>Resend API key ${al.resendApiKeySet ? "(set — leave blank to keep)" : "(not set)"}
+          <input name="resendApiKey" type="password" autocomplete="off" placeholder="${al.resendApiKeySet ? "••••••••" : "re_..."}" />
+        </label>
+        <label class="inline-field"><input name="clearKey" type="checkbox" /> Clear stored API key</label>
+        <label class="inline-field"><input name="notifyAgentOffline" type="checkbox" ${al.notifyAgentOffline !== false ? "checked" : ""} /> Agent offline / stale heartbeat</label>
+        <label class="inline-field"><input name="notifyQrNeeded" type="checkbox" ${al.notifyQrNeeded !== false ? "checked" : ""} /> QR / re-pair needed</label>
+        <label class="inline-field"><input name="notifyDeadLetter" type="checkbox" ${al.notifyDeadLetter !== false ? "checked" : ""} /> Dead-letter jobs</label>
+        <label>Cooldown minutes <input name="cooldownMinutes" type="number" min="1" value="${al.cooldownMinutes ?? 15}" /></label>
+        <div class="dialog-actions" style="justify-content:flex-start;gap:0.5rem">
+          <button type="submit" class="btn primary">Save alerts</button>
+          <button type="button" class="btn ghost" id="alerts-test-btn">Run evaluator once</button>
+        </div>
+        <p id="alerts-msg" class="form-error" hidden></p>
+      </form>
     </section>
     <section class="settings-section">
       <h3>Env-safe config</h3>
       <div class="env-grid">${envRows}</div>
     </section>`;
+
+  $("#pacing-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const payload = {};
+    for (const name of [
+      "jitterMinMs",
+      "jitterMaxMs",
+      "minReplyDelayMs",
+      "projectRatePerMinute",
+      "globalRatePerHour",
+      "globalRatePerDay",
+      "maxAttempts",
+      "depthSlowdownEvery",
+      "depthSlowdownMs",
+      "depthSlowdownCapMs",
+    ]) {
+      const raw = form[name].value;
+      if (raw !== "") payload[name] = Number(raw);
+    }
+    const msg = $("#pacing-msg");
+    try {
+      await api("/v1/admin/pacing", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      msg.hidden = false;
+      msg.style.color = "var(--ok)";
+      msg.textContent = "Pacing saved and applied.";
+      await refreshAll();
+    } catch (err) {
+      msg.hidden = false;
+      msg.style.color = "var(--bad)";
+      msg.textContent = err.body?.message || err.message;
+    }
+  });
+
+  $("#alerts-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const payload = {
+      enabled: form.enabled.checked,
+      fromEmail: form.fromEmail.value.trim(),
+      toEmails: form.toEmails.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+      notifyAgentOffline: form.notifyAgentOffline.checked,
+      notifyQrNeeded: form.notifyQrNeeded.checked,
+      notifyDeadLetter: form.notifyDeadLetter.checked,
+      cooldownMinutes: Number(form.cooldownMinutes.value) || 15,
+    };
+    if (form.clearKey.checked) payload.resendApiKey = null;
+    else if (form.resendApiKey.value.trim()) {
+      payload.resendApiKey = form.resendApiKey.value.trim();
+    }
+    const msg = $("#alerts-msg");
+    try {
+      await api("/v1/admin/alerts", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      msg.hidden = false;
+      msg.style.color = "var(--ok)";
+      msg.textContent = "Alert settings saved.";
+      await refreshAll();
+    } catch (err) {
+      msg.hidden = false;
+      msg.style.color = "var(--bad)";
+      msg.textContent = err.body?.message || err.message;
+    }
+  });
+
+  $("#alerts-test-btn")?.addEventListener("click", async () => {
+    const msg = $("#alerts-msg");
+    try {
+      const out = await api("/v1/admin/alerts/test", {
+        method: "POST",
+        body: "{}",
+      });
+      msg.hidden = false;
+      msg.style.color = "var(--ok)";
+      msg.textContent = out.message || "Evaluator ran.";
+    } catch (err) {
+      msg.hidden = false;
+      msg.style.color = "var(--bad)";
+      msg.textContent = err.body?.message || err.message;
+    }
+  });
 }
 
 function openProjectDialog(project = null) {

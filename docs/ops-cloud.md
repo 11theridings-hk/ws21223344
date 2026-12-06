@@ -100,8 +100,10 @@ curl -s -X POST https://<your-railway-domain>/v1/admin/projects \
 
 1. Merge/push `main` (Railway watches `packages/cloud-gateway/**`).
 2. Confirm deploy healthy: `/v1/health` + open `/admin/`.
-3. Boot migrate creates `usage_daily` automatically — no manual SQL.
-4. No new secrets required; keep existing `ADMIN_API_KEY` / `AGENT_TOKEN` / `DATABASE_URL`.
+3. Boot migrate creates/updates `usage_daily` bytes columns, `gateway_settings`, `alert_log` — no manual SQL.
+4. Keep existing `ADMIN_API_KEY` / `AGENT_TOKEN` / `DATABASE_URL`.
+5. Optional: in `/admin/` → Settings, set pacing overrides + Resend alert emails/API key (stored in DB; not required as Railway env).
+6. Chinese checklist: [ops-checklist-zh.md](./ops-checklist-zh.md).
 
 ### E. Point home local-agent at Railway
 

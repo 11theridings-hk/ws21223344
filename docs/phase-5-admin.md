@@ -37,16 +37,27 @@ Session helpers:
 - **Overview** — agent online/offline, DB, queue depth, pacing intervals
 - **Projects** — create / edit webhook / pause / revoke / rotate token & webhook secret (shown once)
 - **Routing** — phones + group JIDs per project; conflicts show as 409 with owners
-- **Usage** — inbound routed + outbound sent by day/project (Postgres `usage_daily`, with sent-job backfill)
-- **Settings** — env-safe config (secret values never returned); **pacing knobs are read-only here**
+- **Usage** — inbound/outbound counts + **bytes** (`usage_daily`; inbound media `sizeBytes`, outbound UTF-8 text length for MVP)
+- **Settings** — editable **pacing** (Postgres persist + immediate apply), **Resend alerts**, env-safe readout
 
 ## Human-like pacing (where it lives)
 
-Outbound “non-instant” behavior is **Phase 4 cloud queue**, not admin write controls:
+Outbound “non-instant” behavior is still **Phase 4 cloud queue** (lease/ack gate). Tuning:
 
-- Enforced on lease/ack: global serial send, jitter 2–8s, min reply delay, project/global caps, DLQ.
-- Tuned via Railway/env: `JITTER_MIN_MS`, `JITTER_MAX_MS`, `MIN_REPLY_DELAY_MS`, `PROJECT_RATE_PER_MINUTE`, `GLOBAL_RATE_PER_*`, `MAX_SEND_ATTEMPTS`.
-- Admin UI **shows** live intervals + effective config (Settings / Overview). Plan §8.5: params must be configurable (not hard-coded in local-agent); Phase 5 list does **not** require editing them in the console.
+- **Defaults:** Railway/env (`JITTER_*`, `MIN_REPLY_DELAY_MS`, rate caps, …)
+- **Overrides:** Admin Settings → Save pacing → `PATCH /v1/admin/pacing` → stored in `gateway_settings` key `pacing`, applied in-process immediately (no restart)
+- Live intervals still shown on Overview / Settings
+
+## Alerts (Resend)
+
+Configure in Settings (or `PATCH /v1/admin/alerts`):
+
+- Enable flag, from/to emails, Resend API key (stored in DB, never returned in full)
+- Events: agent offline / QR needed / dead-letter (cooldown)
+- Background watcher every ~30s + hooks on heartbeat/ack
+- `POST /v1/admin/alerts/test` runs one evaluation pass
+
+Optional Railway note: no `RESEND_API_KEY` env required — key lives in admin DB settings.
 
 ## Plan Phase 5 checklist vs this build
 
@@ -54,13 +65,13 @@ Outbound “non-instant” behavior is **Phase 4 cloud queue**, not admin write 
 |------------------------------------------|--------|
 | 總覽 | Done |
 | 專案列表（token／webhook／status） | Done |
-| 專案用量（訊息條數） | Done (message counts) |
-| 路由檢視 | Done (admin can also edit; plan preferred business-project sync + 唯讀) |
+| 專案用量（訊息條數 + 媒體／流量位元組） | Done |
+| 路由檢視 | Done (admin can also edit) |
 | 佇列／死信深度 | Done (view) |
 | 本機心跳／QR 狀態 | Done |
-| 告警設定（Resend 等） | **Not in this build** (UI status only; email alerts deferred) |
-| 載入群組清單 | **Skipped** — PDF §8A superseded: 手動貼 JID only |
-| 用量媒體位元組 | **Not yet** (no media staging bytes meter; text MVP) |
+| 告警設定（Resend） | Done |
+| 仿人節奏參數可調 | Done (admin persist + apply) |
+| 載入群組清單 | **Skipped** — PDF §8A: 手動貼 JID only |
 
 ## Extra admin APIs
 
