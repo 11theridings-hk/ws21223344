@@ -22,7 +22,7 @@ function shouldUseSsl(databaseUrl: string): boolean | { rejectUnauthorized: bool
 }
 
 export function getPool(databaseUrl: string | undefined): pg.Pool | null {
-  if (!databaseUrl) {
+  if (!databaseUrl?.trim()) {
     return null;
   }
   if (!pool) {

@@ -8,7 +8,7 @@ export function requirePool(databaseUrl: string | undefined): Pool {
     throw new HttpError(
       503,
       "database_unavailable",
-      "DATABASE_URL is not configured",
+      "DATABASE_URL is missing — on Railway use Variables → Add Reference → Postgres DATABASE_URL",
     );
   }
   return pool;

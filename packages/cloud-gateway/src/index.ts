@@ -3,23 +3,40 @@ import { createApp } from "./app.js";
 import { closePool, getPool } from "./db.js";
 import { migrateSchema } from "./migrate.js";
 
+function redactedDatabaseHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return "(unparseable DATABASE_URL)";
+  }
+}
+
 async function main() {
   const config = loadConfig();
-  const pool = getPool(config.databaseUrl);
 
-  if (pool) {
-    try {
-      await migrateSchema(pool);
-      // eslint-disable-next-line no-console
-      console.log("schema migrate: ok");
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error("schema migrate failed", err);
-      process.exit(1);
-    }
-  } else {
+  if (config.queueBackend === "postgres") {
     // eslint-disable-next-line no-console
-    console.warn("DATABASE_URL not set — starting without migrate");
+    console.log(
+      `database: host=${redactedDatabaseHost(config.databaseUrl)} railway=${config.onRailway}`,
+    );
+  }
+
+  const pool = getPool(config.databaseUrl);
+  if (!pool) {
+    throw new Error("Failed to create Postgres pool from DATABASE_URL");
+  }
+
+  try {
+    await migrateSchema(pool);
+    // eslint-disable-next-line no-console
+    console.log("schema migrate: ok");
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error(
+      "schema migrate failed — check DATABASE_URL is the Railway Postgres reference (not localhost).",
+      err,
+    );
+    process.exit(1);
   }
 
   const app = createApp(config);
@@ -46,6 +63,6 @@ async function main() {
 
 main().catch((err) => {
   // eslint-disable-next-line no-console
-  console.error("fatal", err);
+  console.error("fatal", err instanceof Error ? err.message : err);
   process.exit(1);
 });

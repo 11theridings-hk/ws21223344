@@ -53,13 +53,17 @@ Railway often creates one service per workspace package. In project **heartfelt-
 
 If you already have a broken service rooted at `packages/contracts`, delete it and create a new one from the **repo root** as above.
 
-### C. Add Postgres
+### C. Add Postgres + wire `DATABASE_URL` (required)
 
-1. In the same project: **New** → **Database** → **PostgreSQL**.
-2. Open the **cloud-gateway** service → **Variables**.
-3. Add reference / shared variable so `DATABASE_URL` comes from Postgres  
-   (Railway UI: “Variable” → “Add reference” → Postgres `DATABASE_URL`, **or** connect plugin which injects `DATABASE_URL` automatically).
-4. Set manually:
+If migrate/logs show `127.0.0.1:5432` or `localhost`, the app service does **not** have the plugin URL — fix Variables before redeploying.
+
+1. Same project: **New** → **Database** → **PostgreSQL** (if you do not already have one).
+2. Click the **cloud-gateway** (app) service — not the Postgres service.
+3. Open the **Variables** tab.
+4. Delete any hardcoded `DATABASE_URL` that contains `localhost` / `127.0.0.1` / `wa:wa@localhost`.
+5. Click **+ New Variable** → **Add Reference** (sometimes labeled **Variable Reference** / **Shared Variable**).
+6. Choose the **PostgreSQL** service → select **`DATABASE_URL`** (private URL) → add it so the app variable is also named **`DATABASE_URL`**.
+7. Add/set these raw variables on the same app service:
 
 ```text
 QUEUE_BACKEND=postgres
@@ -67,9 +71,11 @@ ADMIN_API_KEY=<long-random>
 AGENT_TOKEN=<long-random-same-as-home-agent>
 ```
 
-Optional pacing overrides (defaults are fine): `JITTER_MIN_MS`, `JITTER_MAX_MS`, etc.
+8. **Deploy** / redeploy cloud-gateway. Boot logs should show `database: host=...railway...` (or the plugin host), then `schema migrate: ok` — never `127.0.0.1`.
 
-5. Redeploy cloud-gateway after variables are set.
+Optional pacing overrides: `JITTER_MIN_MS`, `JITTER_MAX_MS`, etc.
+
+If `QUEUE_BACKEND=postgres` and `DATABASE_URL` is missing (or localhost on Railway), the process now **exits immediately** with a clear error instead of trying loopback.
 
 ### D. Verify
 
