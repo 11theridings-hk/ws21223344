@@ -46,10 +46,11 @@ export function loadPacingConfig(
     jitterMinMs,
     Number(env.JITTER_MAX_MS ?? "8000"),
   );
-  const minReplyDelayMs = Math.max(
-    jitterMinMs,
-    Number(env.MIN_REPLY_DELAY_MS ?? String(jitterMinMs)),
-  );
+  // Default ≥ jitter min (plan §8.3). Explicit MIN_REPLY_DELAY_MS=0 allowed for CI.
+  const minReplyDelayMs =
+    env.MIN_REPLY_DELAY_MS !== undefined && env.MIN_REPLY_DELAY_MS !== ""
+      ? Math.max(0, Number(env.MIN_REPLY_DELAY_MS))
+      : jitterMinMs;
 
   return {
     jitterMinMs,

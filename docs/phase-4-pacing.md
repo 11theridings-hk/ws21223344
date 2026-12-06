@@ -8,7 +8,7 @@ Cloud owns the send gate. Local agent still only **lease → send text → ack**
 |------|-------------|----------|
 | Global serial | `maxInFlight=1` | At most one `leased` job |
 | Jitter | `JITTER_MIN_MS=2000` … `JITTER_MAX_MS=8000` | After each `sent`, next lease waits random delay |
-| Min reply delay | `MIN_REPLY_DELAY_MS` (≥ jitter min) | New jobs get `available_at = now + delay` |
+| Min reply delay | `MIN_REPLY_DELAY_MS` (default = jitter min; `0` ok for CI) | New jobs get `available_at = now + delay` |
 | Project / min | `PROJECT_RATE_PER_MINUTE=15` (or project `rate_limit_per_minute`) | Extra jobs stay queued |
 | Global hour/day | `GLOBAL_RATE_PER_HOUR=200`, `GLOBAL_RATE_PER_DAY=1000` | Lease returns empty when capped |
 | Priority | body `priority` | `conversation` < `system` < `broadcast` (lower rank first) |
