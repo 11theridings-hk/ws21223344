@@ -1,5 +1,5 @@
--- Phase 0: schema stubs for D1 (projects / routing / outbound jobs).
--- Queue backend decision: Postgres MVP (lease via FOR UPDATE SKIP LOCKED in Phase 1).
+-- Phase 1 schema: projects / routing / outbound jobs.
+-- Queue backend: Postgres MVP (lease via FOR UPDATE SKIP LOCKED).
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 

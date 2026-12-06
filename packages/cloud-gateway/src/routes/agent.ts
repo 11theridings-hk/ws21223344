@@ -1,0 +1,205 @@
+import { Router } from "express";
+import { z } from "zod";
+import type { AppConfig } from "../config.js";
+import { requireAgent } from "../auth.js";
+import { recordHeartbeat } from "../agent-state.js";
+import { signWebhookBody } from "../crypto.js";
+import { HttpError } from "../errors.js";
+import { asyncHandler } from "../middleware.js";
+import { requirePool } from "../require-db.js";
+import { getProjectById } from "../repos/projects.js";
+import { ackJob, leaseJobs } from "../repos/jobs.js";
+import {
+  listActiveRouting,
+  mergeRoutingForAgent,
+  resolveProjectForInbound,
+} from "../repos/routing.js";
+
+const HeartbeatSchema = z.object({
+  sessionStatus: z
+    .enum(["connected", "qr", "disconnected", "starting"])
+    .default("connected"),
+  qrNeeded: z.boolean().optional(),
+  detail: z.string().optional(),
+});
+
+const InboundSchema = z.object({
+  eventId: z.string().min(1),
+  chatType: z.enum(["dm", "group"]),
+  chatId: z.string().min(1),
+  senderPhone: z.string().nullable().optional(),
+  text: z.string().nullable().optional(),
+  timestamp: z.string().datetime().optional(),
+  raw: z.unknown().optional(),
+});
+
+const AckSchema = z.object({
+  result: z.enum(["sent", "failed"]),
+  error: z.string().optional(),
+});
+
+export function createAgentRouter(config: AppConfig): Router {
+  const router = Router();
+  const auth = requireAgent(config);
+
+  router.post(
+    "/v1/agent/heartbeat",
+    auth,
+    asyncHandler(async (req, res) => {
+      const parsed = HeartbeatSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid heartbeat payload", {
+          issues: parsed.error.issues,
+        });
+      }
+      recordHeartbeat({
+        sessionStatus: parsed.data.sessionStatus,
+        qrNeeded: parsed.data.qrNeeded,
+      });
+      res.json({
+        ok: true,
+        received: parsed.data,
+        serverTime: new Date().toISOString(),
+      });
+    }),
+  );
+
+  router.get(
+    "/v1/agent/routing",
+    auth,
+    asyncHandler(async (_req, res) => {
+      const pool = requirePool(config.databaseUrl);
+      const snapshots = await listActiveRouting(pool);
+      res.json({ ok: true, routing: mergeRoutingForAgent(snapshots) });
+    }),
+  );
+
+  router.get(
+    "/v1/agent/outbound/lease",
+    auth,
+    asyncHandler(async (req, res) => {
+      const limit = Math.min(
+        50,
+        Math.max(1, Number(req.query.limit ?? "5") || 5),
+      );
+      const leaseSeconds = Math.min(
+        120,
+        Math.max(10, Number(req.query.leaseSeconds ?? "30") || 30),
+      );
+      const pool = requirePool(config.databaseUrl);
+      const jobs = await leaseJobs(pool, limit, leaseSeconds);
+      res.json({ ok: true, jobs, leaseSeconds });
+    }),
+  );
+
+  router.post(
+    "/v1/agent/outbound/:id/ack",
+    auth,
+    asyncHandler(async (req, res) => {
+      const parsed = AckSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid ack payload", {
+          issues: parsed.error.issues,
+        });
+      }
+      const pool = requirePool(config.databaseUrl);
+      const job = await ackJob(pool, String(req.params.id), parsed.data);
+      if (!job) {
+        throw new HttpError(
+          404,
+          "not_found",
+          "Leased job not found or already acked",
+        );
+      }
+      res.json({ ok: true, message: job });
+    }),
+  );
+
+  router.post(
+    "/v1/agent/inbound",
+    auth,
+    asyncHandler(async (req, res) => {
+      const parsed = InboundSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid inbound payload", {
+          issues: parsed.error.issues,
+        });
+      }
+
+      const pool = requirePool(config.databaseUrl);
+      const projectId = await resolveProjectForInbound(pool, parsed.data);
+      if (!projectId) {
+        res.json({
+          ok: true,
+          routed: false,
+          reason: "no_matching_route",
+        });
+        return;
+      }
+
+      const project = await getProjectById(pool, projectId);
+      if (!project || project.status !== "active") {
+        res.json({
+          ok: true,
+          routed: false,
+          reason: "project_inactive",
+        });
+        return;
+      }
+
+      const event = {
+        eventId: parsed.data.eventId,
+        projectId,
+        chatType: parsed.data.chatType,
+        chatId: parsed.data.chatId,
+        senderPhone: parsed.data.senderPhone ?? null,
+        text: parsed.data.text ?? null,
+        timestamp: parsed.data.timestamp ?? new Date().toISOString(),
+        raw: parsed.data.raw,
+      };
+
+      const body = JSON.stringify(event);
+      const timestamp = String(Math.floor(Date.now() / 1000));
+      const signature = signWebhookBody(
+        project.inbound_webhook_secret,
+        timestamp,
+        body,
+      );
+
+      let delivered = false;
+      let deliveryStatus = 0;
+      let deliveryError: string | undefined;
+      try {
+        const response = await fetch(project.inbound_webhook_url, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-wa-timestamp": timestamp,
+            "x-wa-signature": signature,
+          },
+          body,
+          signal: AbortSignal.timeout(8_000),
+        });
+        deliveryStatus = response.status;
+        delivered = response.ok;
+        if (!response.ok) {
+          deliveryError = `webhook_status_${response.status}`;
+        }
+      } catch (err) {
+        deliveryError = err instanceof Error ? err.message : "webhook_failed";
+      }
+
+      res.json({
+        ok: true,
+        routed: true,
+        projectId,
+        delivered,
+        deliveryStatus,
+        deliveryError,
+        event,
+      });
+    }),
+  );
+
+  return router;
+}

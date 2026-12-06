@@ -14,10 +14,11 @@ Independent cloud gateway + local agent so one WhatsApp number can serve many bu
 | `packages/demo-project` | Demo business project mock (not SK11) |
 | `docs/` | Architecture, API, ops, onboarding |
 
-## Phase 0 decisions
+## Decisions
 
-- **Queue:** Postgres MVP (`FOR UPDATE SKIP LOCKED` later); Redis optional later.
+- **Queue:** Postgres MVP (`FOR UPDATE SKIP LOCKED` lease); Redis optional later.
 - **Health:** `GET /v1/health` on cloud-gateway.
+- **Phase 1:** project admin CRUD, routing + conflicts, messages queue, agent heartbeat/inbound/lease/ack. See [docs/phase-1-curl.md](docs/phase-1-curl.md).
 
 ## Quick start
 

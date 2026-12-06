@@ -27,3 +27,12 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 - 佇列：**Postgres MVP**（後續可換 Redis / BullMQ）
 - 交付：monorepo 骨架、`GET /v1/health`、契約套件、docker-compose（Postgres）、CI、`.env.example`、文件目錄
 - 邊界：本倉零 SK11 業務碼
+
+## Phase 1（Cloud MVP）
+
+- Admin project CRUD（`/v1/admin/projects` + seed CLI）
+- `PUT/GET /v1/routing` + phone/group 衝突檢測
+- `POST/GET /v1/messages` → Postgres `outbound_jobs`
+- Agent：heartbeat、inbound、outbound/lease、ack、merged routing
+- Auth：project token ≠ agent token ≠ admin key
+- Curl 流程：[phase-1-curl.md](./phase-1-curl.md)

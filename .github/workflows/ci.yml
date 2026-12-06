@@ -28,6 +28,8 @@ jobs:
       DATABASE_URL: postgres://wa:wa@localhost:5432/wa_gateway
       QUEUE_BACKEND: postgres
       PORT: "8080"
+      ADMIN_API_KEY: ci-admin-key
+      AGENT_TOKEN: ci-agent-token
 
     steps:
       - uses: actions/checkout@v4
@@ -52,21 +54,81 @@ jobs:
           sudo apt-get install -y -qq postgresql-client
           psql "$DATABASE_URL" -f packages/cloud-gateway/sql/init.sql
 
-      - name: Healthcheck
+      - name: Healthcheck + Phase 1 API smoke
         run: |
           set -euo pipefail
           node packages/cloud-gateway/dist/index.js &
           pid=$!
           cleanup() { kill "$pid" 2>/dev/null || true; }
           trap cleanup EXIT
+
           for i in $(seq 1 30); do
             if body="$(curl -sf http://127.0.0.1:8080/v1/health)"; then
               printf '%s\n' "$body" | tee /tmp/health.json
               echo "$body" | grep -q '"ok":true'
               echo "$body" | grep -q '"service":"cloud-gateway"'
-              exit 0
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "health endpoint did not become ready" >&2
+              exit 1
             fi
             sleep 1
           done
-          echo "health endpoint did not become ready" >&2
-          exit 1
+
+          DEMO_A="$(curl -sf -X POST http://127.0.0.1:8080/v1/admin/projects \
+            -H "authorization: Bearer ${ADMIN_API_KEY}" \
+            -H "content-type: application/json" \
+            -d '{"id":"demo-a","name":"Demo A","inboundWebhookUrl":"http://127.0.0.1:3091/inbound"}')"
+          TOKEN_A="$(node -e 'const j=JSON.parse(process.argv[1]); if(!j.token) process.exit(1); process.stdout.write(j.token)' "$DEMO_A")"
+
+          DEMO_B="$(curl -sf -X POST http://127.0.0.1:8080/v1/admin/projects \
+            -H "authorization: Bearer ${ADMIN_API_KEY}" \
+            -H "content-type: application/json" \
+            -d '{"id":"demo-b","name":"Demo B","inboundWebhookUrl":"http://127.0.0.1:3092/inbound"}')"
+          TOKEN_B="$(node -e 'const j=JSON.parse(process.argv[1]); if(!j.token) process.exit(1); process.stdout.write(j.token)' "$DEMO_B")"
+
+          curl -sf -X PUT http://127.0.0.1:8080/v1/routing \
+            -H "authorization: Bearer ${TOKEN_A}" \
+            -H "content-type: application/json" \
+            -d '{"allowedPhones":["85291110001"],"groups":[{"jid":"120363000000001@g.us"}]}' >/tmp/route-a.json
+
+          # conflict must be rejected
+          code="$(curl -s -o /tmp/conflict.json -w '%{http_code}' -X PUT http://127.0.0.1:8080/v1/routing \
+            -H "authorization: Bearer ${TOKEN_B}" \
+            -H "content-type: application/json" \
+            -d '{"allowedPhones":["85291110001"],"groups":[]}')"
+          test "$code" = "409"
+
+          curl -sf -X PUT http://127.0.0.1:8080/v1/routing \
+            -H "authorization: Bearer ${TOKEN_B}" \
+            -H "content-type: application/json" \
+            -d '{"allowedPhones":["85292220002"],"groups":[]}' >/tmp/route-b.json
+
+          MSG="$(curl -sf -X POST http://127.0.0.1:8080/v1/messages \
+            -H "authorization: Bearer ${TOKEN_A}" \
+            -H "content-type: application/json" \
+            -d '{"to":"85291110001","text":"ci hello","idempotencyKey":"ci-1"}')"
+          MSG_ID="$(node -e 'const j=JSON.parse(process.argv[1]); process.stdout.write(j.message.id)' "$MSG")"
+
+          curl -sf -X POST http://127.0.0.1:8080/v1/agent/heartbeat \
+            -H "authorization: Bearer ${AGENT_TOKEN}" \
+            -H "content-type: application/json" \
+            -d '{"sessionStatus":"connected"}' >/tmp/hb.json
+
+          curl -sf http://127.0.0.1:8080/v1/agent/routing \
+            -H "authorization: Bearer ${AGENT_TOKEN}" >/tmp/merged.json
+
+          LEASE="$(curl -sf 'http://127.0.0.1:8080/v1/agent/outbound/lease?limit=5' \
+            -H "authorization: Bearer ${AGENT_TOKEN}")"
+          JOB_ID="$(node -e 'const j=JSON.parse(process.argv[1]); if(!j.jobs[0]) process.exit(1); process.stdout.write(j.jobs[0].id)' "$LEASE")"
+          test "$JOB_ID" = "$MSG_ID"
+
+          curl -sf -X POST "http://127.0.0.1:8080/v1/agent/outbound/${JOB_ID}/ack" \
+            -H "authorization: Bearer ${AGENT_TOKEN}" \
+            -H "content-type: application/json" \
+            -d '{"result":"sent"}' >/tmp/ack.json
+
+          STATUS="$(curl -sf "http://127.0.0.1:8080/v1/messages/${MSG_ID}" \
+            -H "authorization: Bearer ${TOKEN_A}")"
+          echo "$STATUS" | grep -q '"status":"sent"'

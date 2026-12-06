@@ -1,0 +1,77 @@
+import type { Pool } from "pg";
+import type { ProjectRow } from "../types-db.js";
+
+export async function insertProject(
+  pool: Pool,
+  input: {
+    id: string;
+    name: string;
+    tokenHash: string;
+    inboundWebhookUrl: string;
+    inboundWebhookSecret: string;
+    status?: ProjectRow["status"];
+    rateLimitPerMinute?: number | null;
+  },
+): Promise<ProjectRow> {
+  const result = await pool.query<ProjectRow>(
+    `INSERT INTO projects (
+       id, name, token_hash, inbound_webhook_url, inbound_webhook_secret,
+       status, rate_limit_per_minute
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+     RETURNING *`,
+    [
+      input.id,
+      input.name,
+      input.tokenHash,
+      input.inboundWebhookUrl,
+      input.inboundWebhookSecret,
+      input.status ?? "active",
+      input.rateLimitPerMinute ?? null,
+    ],
+  );
+  return result.rows[0]!;
+}
+
+export async function listProjects(pool: Pool): Promise<ProjectRow[]> {
+  const result = await pool.query<ProjectRow>(
+    `SELECT * FROM projects ORDER BY id ASC`,
+  );
+  return result.rows;
+}
+
+export async function getProjectById(
+  pool: Pool,
+  id: string,
+): Promise<ProjectRow | null> {
+  const result = await pool.query<ProjectRow>(
+    `SELECT * FROM projects WHERE id = $1`,
+    [id],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function getProjectByTokenHash(
+  pool: Pool,
+  tokenHash: string,
+): Promise<ProjectRow | null> {
+  const result = await pool.query<ProjectRow>(
+    `SELECT * FROM projects WHERE token_hash = $1 AND status <> 'revoked'`,
+    [tokenHash],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function updateProjectStatus(
+  pool: Pool,
+  id: string,
+  status: ProjectRow["status"],
+): Promise<ProjectRow | null> {
+  const result = await pool.query<ProjectRow>(
+    `UPDATE projects
+     SET status = $2, updated_at = now()
+     WHERE id = $1
+     RETURNING *`,
+    [id, status],
+  );
+  return result.rows[0] ?? null;
+}
