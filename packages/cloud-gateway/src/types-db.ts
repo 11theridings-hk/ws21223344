@@ -32,10 +32,19 @@ export type OutboundJobRow = {
   message_type: string;
   payload: { text?: string } & Record<string, unknown>;
   status: "queued" | "leased" | "sent" | "failed" | "dead";
+  priority: number;
   attempts: number;
   available_at: Date;
   leased_until: Date | null;
+  sent_at: Date | null;
   error: string | null;
   created_at: Date;
+  updated_at: Date;
+};
+
+export type PacingStateRow = {
+  id: string;
+  last_sent_at: Date | null;
+  next_eligible_at: Date | null;
   updated_at: Date;
 };

@@ -32,6 +32,13 @@ jobs:
       AGENT_TOKEN: ci-agent-token
       # Local-agent depends on whatsapp-web.js; skip Chromium download in CI.
       PUPPETEER_SKIP_DOWNLOAD: "true"
+      # Phase 4 pacing — short delays for CI
+      JITTER_MIN_MS: "1000"
+      JITTER_MAX_MS: "1500"
+      MIN_REPLY_DELAY_MS: "0"
+      PROJECT_RATE_PER_MINUTE: "60"
+      GLOBAL_RATE_PER_HOUR: "1000"
+      GLOBAL_RATE_PER_DAY: "5000"
 
     steps:
       - uses: actions/checkout@v4
@@ -152,5 +159,29 @@ jobs:
             if [ "$i" -eq 30 ]; then exit 1; fi
             sleep 1
           done
-          chmod +x scripts/smoke-dual-tenant.sh
+          chmod +x scripts/smoke-dual-tenant.sh scripts/smoke-pacing.sh
           bash scripts/smoke-dual-tenant.sh
+
+      - name: Pacing smoke (Phase 4)
+        env:
+          ADMIN_API_KEY: ci-admin-key
+          AGENT_TOKEN: ci-agent-token
+          GW: http://127.0.0.1:8080
+          JITTER_MIN_MS: "1000"
+          JITTER_MAX_MS: "1500"
+          MIN_REPLY_DELAY_MS: "0"
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -c "TRUNCATE send_intervals, outbound_jobs, routing_snapshots, projects, pacing_state CASCADE;" || \
+            psql "$DATABASE_URL" -c "TRUNCATE outbound_jobs, routing_snapshots, projects CASCADE;"
+          psql "$DATABASE_URL" -f packages/cloud-gateway/sql/init.sql
+          node packages/cloud-gateway/dist/index.js &
+          pid=$!
+          cleanup() { kill "$pid" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/v1/health >/dev/null && break
+            if [ "$i" -eq 30 ]; then exit 1; fi
+            sleep 1
+          done
+          bash scripts/smoke-pacing.sh

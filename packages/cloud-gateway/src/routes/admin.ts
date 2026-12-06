@@ -12,6 +12,7 @@ import {
   listProjects,
   updateProjectStatus,
 } from "../repos/projects.js";
+import { getQueueMetrics } from "../repos/jobs.js";
 
 const CreateProjectSchema = z.object({
   id: z
@@ -119,6 +120,20 @@ export function createAdminRouter(config: AppConfig): Router {
         throw new HttpError(404, "not_found", "Project not found");
       }
       res.json({ ok: true, project: publicProject(row) });
+    }),
+  );
+
+  router.get(
+    "/v1/admin/metrics",
+    admin,
+    asyncHandler(async (_req, res) => {
+      const pool = requirePool(config.databaseUrl);
+      const metrics = await getQueueMetrics(pool, config.pacing);
+      res.json({
+        ok: true,
+        metrics,
+        note: "Outbound pacing is cloud-enforced; local agent only lease→send→ack.",
+      });
     }),
   );
 

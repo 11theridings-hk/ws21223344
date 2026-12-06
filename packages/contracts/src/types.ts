@@ -9,6 +9,7 @@ import type {
   OutboundJobSchema,
   InboundEventSchema,
   HealthResponseSchema,
+  MessagePrioritySchema,
   CreateMessageRequestSchema,
 } from "./schemas.js";
 
@@ -21,4 +22,5 @@ export type OutboundMessageType = z.infer<typeof OutboundMessageTypeSchema>;
 export type OutboundJob = z.infer<typeof OutboundJobSchema>;
 export type InboundEvent = z.infer<typeof InboundEventSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
+export type MessagePriority = z.infer<typeof MessagePrioritySchema>;
 export type CreateMessageRequest = z.infer<typeof CreateMessageRequestSchema>;

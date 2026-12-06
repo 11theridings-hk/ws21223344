@@ -1,5 +1,15 @@
-import type { Pool } from "pg";
-import type { OutboundJobRow } from "../types-db.js";
+import type { Pool, PoolClient } from "pg";
+import type { OutboundJobRow, PacingStateRow } from "../types-db.js";
+import {
+  depthExtraDelayMs,
+  priorityRank,
+  randomJitterMs,
+  retryBackoffSeconds,
+  shouldDeadLetter,
+  type MessagePriority,
+  type PacingConfig,
+} from "../pacing.js";
+import { rankToPriority } from "../pacing.js";
 
 export type JobView = {
   id: string;
@@ -7,10 +17,12 @@ export type JobView = {
   idempotencyKey: string;
   to: string;
   type: "text";
+  priority: MessagePriority;
   payload: { text: string };
   status: OutboundJobRow["status"];
   attempts: number;
   availableAt: string;
+  sentAt: string | null;
   error: string | null;
   createdAt: string;
   updatedAt: string;
@@ -25,10 +37,12 @@ function mapJob(row: OutboundJobRow): JobView {
     idempotencyKey: row.idempotency_key,
     to: row.destination,
     type: "text",
+    priority: rankToPriority(Number(row.priority ?? 2)),
     payload: { text },
     status: row.status,
     attempts: row.attempts,
     availableAt: row.available_at.toISOString(),
+    sentAt: row.sent_at ? row.sent_at.toISOString() : null,
     error: row.error,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -42,12 +56,21 @@ export async function createOrGetJob(
     idempotencyKey: string;
     to: string;
     text: string;
+    priority?: MessagePriority;
+    minReplyDelayMs: number;
   },
 ): Promise<{ job: JobView; created: boolean }> {
+  const priority = priorityRank(input.priority ?? "system");
+  const delaySec = Math.max(0, Math.ceil(input.minReplyDelayMs / 1000));
+
   const inserted = await pool.query<OutboundJobRow>(
     `INSERT INTO outbound_jobs (
-       project_id, idempotency_key, destination, message_type, payload, status
-     ) VALUES ($1, $2, $3, 'text', $4::jsonb, 'queued')
+       project_id, idempotency_key, destination, message_type, payload,
+       status, priority, available_at
+     ) VALUES (
+       $1, $2, $3, 'text', $4::jsonb, 'queued', $5,
+       now() + make_interval(secs => $6)
+     )
      ON CONFLICT (project_id, idempotency_key) DO NOTHING
      RETURNING *`,
     [
@@ -55,6 +78,8 @@ export async function createOrGetJob(
       input.idempotencyKey,
       input.to,
       JSON.stringify({ text: input.text }),
+      priority,
+      delaySec,
     ],
   );
 
@@ -82,45 +107,117 @@ export async function getJobById(
   return row ? mapJob(row) : null;
 }
 
+async function countSentSince(
+  client: PoolClient,
+  sinceSql: string,
+  projectId?: string,
+): Promise<number> {
+  if (projectId) {
+    const r = await client.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM outbound_jobs
+       WHERE status = 'sent' AND project_id = $1 AND sent_at >= ${sinceSql}`,
+      [projectId],
+    );
+    return Number(r.rows[0]?.c ?? 0);
+  }
+  const r = await client.query<{ c: string }>(
+    `SELECT COUNT(*)::text AS c FROM outbound_jobs
+     WHERE status = 'sent' AND sent_at >= ${sinceSql}`,
+  );
+  return Number(r.rows[0]?.c ?? 0);
+}
+
+/**
+ * Global serial lease: at most one in-flight job; respects jitter gate + rate caps.
+ */
 export async function leaseJobs(
   pool: Pool,
-  limit: number,
+  pacing: PacingConfig,
   leaseSeconds: number,
-): Promise<JobView[]> {
+): Promise<{ jobs: JobView[]; skippedReason?: string }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
+
+    const active = await client.query<{ c: string }>(
+      `SELECT COUNT(*)::text AS c FROM outbound_jobs
+       WHERE status = 'leased' AND leased_until IS NOT NULL AND leased_until > now()`,
+    );
+    if (Number(active.rows[0]?.c ?? 0) > 0) {
+      await client.query("COMMIT");
+      return { jobs: [], skippedReason: "in_flight" };
+    }
+
+    await client.query(
+      `INSERT INTO pacing_state (id) VALUES ('global') ON CONFLICT (id) DO NOTHING`,
+    );
+    const pacingRow = await client.query<PacingStateRow>(
+      `SELECT * FROM pacing_state WHERE id = 'global' FOR UPDATE`,
+    );
+    const state = pacingRow.rows[0];
+    if (state?.next_eligible_at && state.next_eligible_at.getTime() > Date.now()) {
+      await client.query("COMMIT");
+      return { jobs: [], skippedReason: "jitter_gate" };
+    }
+
+    const globalHour = await countSentSince(client, "now() - interval '1 hour'");
+    if (globalHour >= pacing.globalRatePerHour) {
+      await client.query("COMMIT");
+      return { jobs: [], skippedReason: "global_hourly_cap" };
+    }
+    const globalDay = await countSentSince(client, "now() - interval '1 day'");
+    if (globalDay >= pacing.globalRatePerDay) {
+      await client.query("COMMIT");
+      return { jobs: [], skippedReason: "global_daily_cap" };
+    }
+
     const selected = await client.query<{ id: string }>(
-      `SELECT id
-       FROM outbound_jobs
-       WHERE (
-         (status = 'queued' AND available_at <= now())
-         OR (status = 'leased' AND leased_until IS NOT NULL AND leased_until < now())
-       )
-       ORDER BY available_at ASC
-       FOR UPDATE SKIP LOCKED
-       LIMIT $1`,
-      [limit],
+      `SELECT j.id
+       FROM outbound_jobs j
+       WHERE EXISTS (
+           SELECT 1 FROM projects p
+           WHERE p.id = j.project_id AND p.status = 'active'
+         )
+         AND (
+           (j.status = 'queued' AND j.available_at <= now())
+           OR (j.status = 'leased' AND j.leased_until IS NOT NULL AND j.leased_until < now())
+         )
+         AND (
+           SELECT COUNT(*) FROM outbound_jobs s
+           WHERE s.project_id = j.project_id
+             AND s.status = 'sent'
+             AND s.sent_at >= now() - interval '1 minute'
+         ) < COALESCE(
+           (
+             SELECT NULLIF(p.rate_limit_per_minute, 0)
+             FROM projects p WHERE p.id = j.project_id
+           ),
+           $1::int
+         )
+       ORDER BY j.priority ASC, j.available_at ASC
+       FOR UPDATE OF j SKIP LOCKED
+       LIMIT 1`,
+      [pacing.projectRatePerMinute],
     );
 
     if (selected.rows.length === 0) {
       await client.query("COMMIT");
-      return [];
+      return { jobs: [], skippedReason: "empty_or_rate_limited" };
     }
 
-    const ids = selected.rows.map((r) => r.id);
     const leased = await client.query<OutboundJobRow>(
       `UPDATE outbound_jobs
        SET status = 'leased',
            attempts = attempts + 1,
            leased_until = now() + make_interval(secs => $2),
            updated_at = now()
-       WHERE id = ANY($1::uuid[])
+       WHERE id = $1
        RETURNING *`,
-      [ids, leaseSeconds],
+      [selected.rows[0]!.id, leaseSeconds],
     );
+
     await client.query("COMMIT");
-    return leased.rows.map(mapJob);
+    return { jobs: leased.rows.map(mapJob) };
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;
@@ -133,34 +230,180 @@ export async function ackJob(
   pool: Pool,
   id: string,
   input: { result: "sent" | "failed"; error?: string },
+  pacing: PacingConfig,
 ): Promise<JobView | null> {
-  if (input.result === "sent") {
-    const result = await pool.query<OutboundJobRow>(
-      `UPDATE outbound_jobs
-       SET status = 'sent',
-           error = NULL,
-           leased_until = NULL,
-           updated_at = now()
-       WHERE id = $1 AND status = 'leased'
-       RETURNING *`,
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    if (input.result === "sent") {
+      const prev = await client.query<PacingStateRow>(
+        `SELECT * FROM pacing_state WHERE id = 'global' FOR UPDATE`,
+      );
+      const lastSent = prev.rows[0]?.last_sent_at;
+      const now = new Date();
+      const intervalMs = lastSent
+        ? Math.max(0, now.getTime() - lastSent.getTime())
+        : 0;
+
+      const result = await client.query<OutboundJobRow>(
+        `UPDATE outbound_jobs
+         SET status = 'sent',
+             error = NULL,
+             leased_until = NULL,
+             sent_at = now(),
+             updated_at = now()
+         WHERE id = $1 AND status = 'leased'
+         RETURNING *`,
+        [id],
+      );
+      const row = result.rows[0];
+      if (!row) {
+        await client.query("ROLLBACK");
+        return null;
+      }
+
+      const depth = await client.query<{ c: string }>(
+        `SELECT COUNT(*)::text AS c FROM outbound_jobs WHERE status = 'queued'`,
+      );
+      const extra = depthExtraDelayMs(Number(depth.rows[0]?.c ?? 0), pacing);
+      const jitter = randomJitterMs(pacing) + extra;
+      const eligibleSec = Math.max(1, Math.ceil(jitter / 1000));
+
+      await client.query(
+        `INSERT INTO pacing_state (id, last_sent_at, next_eligible_at, updated_at)
+         VALUES ('global', now(), now() + make_interval(secs => $1), now())
+         ON CONFLICT (id) DO UPDATE SET
+           last_sent_at = EXCLUDED.last_sent_at,
+           next_eligible_at = EXCLUDED.next_eligible_at,
+           updated_at = now()`,
+        [eligibleSec],
+      );
+
+      if (intervalMs > 0) {
+        await client.query(
+          `INSERT INTO send_intervals (job_id, project_id, interval_ms)
+           VALUES ($1, $2, $3)`,
+          [row.id, row.project_id, intervalMs],
+        );
+      }
+
+      await client.query("COMMIT");
+      return mapJob(row);
+    }
+
+    const current = await client.query<OutboundJobRow>(
+      `SELECT * FROM outbound_jobs WHERE id = $1 AND status = 'leased' FOR UPDATE`,
       [id],
     );
+    const cur = current.rows[0];
+    if (!cur) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+
+    const dead = shouldDeadLetter(cur.attempts, pacing.maxAttempts);
+    const backoff = retryBackoffSeconds(cur.attempts, pacing.maxAttempts);
+    const result = await client.query<OutboundJobRow>(
+      `UPDATE outbound_jobs
+       SET status = $2,
+           error = $3,
+           available_at = CASE
+             WHEN $2 = 'dead' THEN available_at
+             ELSE now() + make_interval(secs => $4)
+           END,
+           leased_until = NULL,
+           updated_at = now()
+       WHERE id = $1
+       RETURNING *`,
+      [id, dead ? "dead" : "queued", input.error ?? "send_failed", backoff],
+    );
+
+    // Failed send: still apply a short gate so retries don't burst.
+    const failJitter = Math.max(
+      pacing.jitterMinMs,
+      Math.floor(randomJitterMs(pacing) / 2),
+    );
+    await client.query(
+      `INSERT INTO pacing_state (id, next_eligible_at, updated_at)
+       VALUES ('global', now() + make_interval(secs => $1), now())
+       ON CONFLICT (id) DO UPDATE SET
+         next_eligible_at = EXCLUDED.next_eligible_at,
+         updated_at = now()`,
+      [Math.max(1, Math.ceil(failJitter / 1000))],
+    );
+
+    await client.query("COMMIT");
     return result.rows[0] ? mapJob(result.rows[0]) : null;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export type QueueMetrics = {
+  depth: {
+    queued: number;
+    leased: number;
+    sent: number;
+    dead: number;
+    failed: number;
+  };
+  pacing: {
+    lastSentAt: string | null;
+    nextEligibleAt: string | null;
+    recentIntervalsMs: number[];
+    avgIntervalMs: number | null;
+  };
+  config: PacingConfig;
+};
+
+export async function getQueueMetrics(
+  pool: Pool,
+  pacing: PacingConfig,
+): Promise<QueueMetrics> {
+  const counts = await pool.query<{ status: string; c: string }>(
+    `SELECT status, COUNT(*)::text AS c FROM outbound_jobs GROUP BY status`,
+  );
+  const depth = {
+    queued: 0,
+    leased: 0,
+    sent: 0,
+    dead: 0,
+    failed: 0,
+  };
+  for (const row of counts.rows) {
+    const n = Number(row.c);
+    if (row.status in depth) {
+      (depth as Record<string, number>)[row.status] = n;
+    }
   }
 
-  const result = await pool.query<OutboundJobRow>(
-    `UPDATE outbound_jobs
-     SET status = CASE WHEN attempts >= 5 THEN 'dead' ELSE 'queued' END,
-         error = $2,
-         available_at = CASE
-           WHEN attempts >= 5 THEN available_at
-           ELSE now() + make_interval(secs => LEAST(300, POWER(2, attempts)::int * 5))
-         END,
-         leased_until = NULL,
-         updated_at = now()
-     WHERE id = $1 AND status = 'leased'
-     RETURNING *`,
-    [id, input.error ?? "send_failed"],
+  const state = await pool.query<PacingStateRow>(
+    `SELECT * FROM pacing_state WHERE id = 'global'`,
   );
-  return result.rows[0] ? mapJob(result.rows[0]) : null;
+  const intervals = await pool.query<{ interval_ms: number }>(
+    `SELECT interval_ms FROM send_intervals ORDER BY sent_at DESC LIMIT 20`,
+  );
+  const recentIntervalsMs = intervals.rows.map((r) => Number(r.interval_ms));
+  const avgIntervalMs =
+    recentIntervalsMs.length > 0
+      ? Math.round(
+          recentIntervalsMs.reduce((a, b) => a + b, 0) /
+            recentIntervalsMs.length,
+        )
+      : null;
+
+  return {
+    depth,
+    pacing: {
+      lastSentAt: state.rows[0]?.last_sent_at?.toISOString() ?? null,
+      nextEligibleAt: state.rows[0]?.next_eligible_at?.toISOString() ?? null,
+      recentIntervalsMs,
+      avgIntervalMs,
+    },
+    config: pacing,
+  };
 }

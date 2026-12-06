@@ -44,12 +44,14 @@ export const OutboundJobSchema = z.object({
   idempotencyKey: z.string().min(1),
   to: z.string().min(1),
   type: OutboundMessageTypeSchema,
+  priority: z.enum(["conversation", "system", "broadcast"]).optional(),
   payload: z.object({
     text: z.string().min(1),
   }),
   status: OutboundJobStatusSchema,
   attempts: z.number().int().nonnegative(),
   availableAt: z.string().datetime(),
+  sentAt: z.string().datetime().nullable().optional(),
   error: z.string().nullable().optional(),
 });
 
@@ -82,8 +84,15 @@ export const HealthResponseSchema = z.object({
   time: z.string().datetime(),
 });
 
+export const MessagePrioritySchema = z.enum([
+  "conversation",
+  "system",
+  "broadcast",
+]);
+
 export const CreateMessageRequestSchema = z.object({
   to: z.string().min(1),
   text: z.string().min(1),
   idempotencyKey: z.string().min(1),
+  priority: MessagePrioritySchema.optional().default("system"),
 });

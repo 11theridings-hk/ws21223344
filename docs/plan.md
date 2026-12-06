@@ -48,3 +48,9 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 - `packages/demo-project`：HMAC inbound、PUT routing、POST messages（A/B env）
 - 接入說明：[onboarding-project.md](./onboarding-project.md)
 - 雙租戶煙測：`scripts/smoke-dual-tenant.sh`
+
+## Phase 4（節奏／韌性）
+
+- 雲端全域串行 lease、jitter 2–8s、最小回覆延遲、專案／全域限速、優先級、指數退避死信
+- Metrics：`GET /v1/admin/metrics`；說明：[phase-4-pacing.md](./phase-4-pacing.md)
+- 本機仍僅 lease→send→ack（無旁路）

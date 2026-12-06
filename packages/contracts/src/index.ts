@@ -8,6 +8,7 @@ export {
   OutboundJobSchema,
   InboundEventSchema,
   HealthResponseSchema,
+  MessagePrioritySchema,
   CreateMessageRequestSchema,
 } from "./schemas.js";
 
@@ -21,5 +22,6 @@ export type {
   OutboundJob,
   InboundEvent,
   HealthResponse,
+  MessagePriority,
   CreateMessageRequest,
 } from "./types.js";

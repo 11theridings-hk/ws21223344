@@ -1,4 +1,4 @@
--- Phase 1 schema: projects / routing / outbound jobs.
+-- Schema: projects / routing / outbound jobs + Phase 4 pacing.
 -- Queue backend: Postgres MVP (lease via FOR UPDATE SKIP LOCKED).
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
@@ -33,14 +33,43 @@ CREATE TABLE IF NOT EXISTS outbound_jobs (
   status TEXT NOT NULL CHECK (
     status IN ('queued', 'leased', 'sent', 'failed', 'dead')
   ),
+  -- 1=conversation, 2=system, 3=broadcast
+  priority SMALLINT NOT NULL DEFAULT 2,
   attempts INTEGER NOT NULL DEFAULT 0,
   available_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   leased_until TIMESTAMPTZ,
+  sent_at TIMESTAMPTZ,
   error TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (project_id, idempotency_key)
 );
 
+-- Upgrades for DBs created before Phase 4 (must run before new indexes)
+ALTER TABLE outbound_jobs ADD COLUMN IF NOT EXISTS priority SMALLINT NOT NULL DEFAULT 2;
+ALTER TABLE outbound_jobs ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
+
 CREATE INDEX IF NOT EXISTS outbound_jobs_lease_idx
-  ON outbound_jobs (status, available_at);
+  ON outbound_jobs (status, priority, available_at);
+
+CREATE TABLE IF NOT EXISTS pacing_state (
+  id TEXT PRIMARY KEY,
+  last_sent_at TIMESTAMPTZ,
+  next_eligible_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+INSERT INTO pacing_state (id)
+VALUES ('global')
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS send_intervals (
+  id BIGSERIAL PRIMARY KEY,
+  job_id UUID REFERENCES outbound_jobs (id) ON DELETE SET NULL,
+  project_id TEXT,
+  interval_ms INTEGER NOT NULL,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS send_intervals_sent_at_idx
+  ON send_intervals (sent_at DESC);

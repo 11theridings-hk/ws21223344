@@ -29,6 +29,8 @@ export function createMessagesRouter(config: AppConfig): Router {
         idempotencyKey: parsed.data.idempotencyKey,
         to: parsed.data.to,
         text: parsed.data.text,
+        priority: parsed.data.priority,
+        minReplyDelayMs: config.pacing.minReplyDelayMs,
       });
 
       res.status(created ? 201 : 200).json({ ok: true, created, message: job });

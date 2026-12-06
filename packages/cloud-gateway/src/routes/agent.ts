@@ -78,17 +78,30 @@ export function createAgentRouter(config: AppConfig): Router {
     "/v1/agent/outbound/lease",
     auth,
     asyncHandler(async (req, res) => {
-      const limit = Math.min(
+      // Global serial: cloud always leases at most 1 regardless of client hint.
+      const requested = Math.min(
         50,
-        Math.max(1, Number(req.query.limit ?? "5") || 5),
+        Math.max(1, Number(req.query.limit ?? "1") || 1),
       );
       const leaseSeconds = Math.min(
         120,
-        Math.max(10, Number(req.query.leaseSeconds ?? "30") || 30),
+        Math.max(10, Number(req.query.leaseSeconds ?? "45") || 45),
       );
       const pool = requirePool(config.databaseUrl);
-      const jobs = await leaseJobs(pool, limit, leaseSeconds);
-      res.json({ ok: true, jobs, leaseSeconds });
+      const { jobs, skippedReason } = await leaseJobs(
+        pool,
+        config.pacing,
+        leaseSeconds,
+      );
+      res.json({
+        ok: true,
+        jobs,
+        leaseSeconds,
+        serial: true,
+        maxInFlight: config.pacing.maxInFlight,
+        requestedLimit: requested,
+        skippedReason: jobs.length ? undefined : skippedReason,
+      });
     }),
   );
 
@@ -103,7 +116,12 @@ export function createAgentRouter(config: AppConfig): Router {
         });
       }
       const pool = requirePool(config.databaseUrl);
-      const job = await ackJob(pool, String(req.params.id), parsed.data);
+      const job = await ackJob(
+        pool,
+        String(req.params.id),
+        parsed.data,
+        config.pacing,
+      );
       if (!job) {
         throw new HttpError(
           404,

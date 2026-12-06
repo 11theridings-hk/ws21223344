@@ -45,7 +45,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
       500,
       Number(env.WA_LEASE_POLL_MS || "2000"),
     ),
-    leaseLimit: Math.min(20, Math.max(1, Number(env.WA_LEASE_LIMIT || "1"))),
+    // Cloud enforces global serial (max 1). Keep local poll at 1 — no batch bypass.
+    leaseLimit: 1,
+
     sendGapMs: Math.max(0, Number(env.SEND_GAP_MS || "1500")),
     dryRun: env.WA_DRY_RUN === "1" || env.WA_DRY_RUN === "true",
     mediaMaxBytes: Math.max(
