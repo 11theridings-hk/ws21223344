@@ -3,8 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import express, { Router } from "express";
 
+// Compiled to dist/routes/*.js (or run from src/routes via tsx) → package root is ../..
 const here = path.dirname(fileURLToPath(import.meta.url));
-const packageRoot = path.resolve(here, "..");
+const packageRoot = path.resolve(here, "../..");
 const adminRoot = path.join(packageRoot, "public", "admin");
 
 export function createAdminUiRouter(): Router {
