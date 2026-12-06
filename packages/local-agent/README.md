@@ -1,13 +1,36 @@
 # local-agent
 
-On-prem WhatsApp agent scaffold. Phase 0 is structure only.
+On-prem WhatsApp agent (Phase 2). Structure and ops habits mirror existing WS-BOT (`wwebjs` + `LocalAuth`, QR/status page, session dir) but talk **only** to the cloud gateway.
 
-## Later (Phase 2)
+## Responsibilities
 
-- Mirror existing WS-BOT layout/ops: `whatsapp-web.js`, LocalAuth session dir, QR/status, service scripts
-- Cloud only: heartbeat, inbound upload, outbound lease/ack
-- No SK11 (or any) business commands in this package
+1. WhatsApp session / QR / status heartbeat  
+2. Inbound text (+ MIME-whitelisted media ≤5MB) → `POST /v1/agent/inbound`  
+3. Poll `GET /v1/agent/outbound/lease` → send text → ack  
+4. **No** business commands, **no** SK11, **no** bypass `/api/send`
 
 ## Env
 
-See repo root `.env.example` (`WA_GATEWAY_BASE_URL`, `WA_AGENT_TOKEN`, `WA_SESSION_DIR`).
+See repo `.env.example`:
+
+| Variable | Purpose |
+|----------|---------|
+| `WA_GATEWAY_BASE_URL` | Cloud gateway base URL |
+| `WA_AGENT_TOKEN` | Agent bearer token |
+| `WA_SESSION_DIR` | LocalAuth data path (default `./.wwebjs_auth`) |
+| `WA_STATUS_PORT` | Local ops HTTP (default `8787`) |
+| `WA_PAIR_TOKEN` | Token for `/pair` and `/status` (defaults to agent token) |
+| `WA_DRY_RUN` | `1` skips Chromium; useful for gateway wiring tests |
+| `SEND_GAP_MS` | Local min gap between sends (default `1500`) |
+
+## Run
+
+```bash
+cp ../../.env.example .env   # or use repo root .env
+npm install
+npm run start -w @wa-gateway/local-agent
+```
+
+Open `http://127.0.0.1:8787/pair?token=<WA_PAIR_TOKEN>` to scan QR.
+
+Ops guide: [docs/ops-local.md](../../docs/ops-local.md).

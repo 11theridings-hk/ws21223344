@@ -1,0 +1,56 @@
+export type AgentConfig = {
+  gatewayBaseUrl: string;
+  agentToken: string;
+  sessionDir: string;
+  clientId: string;
+  headless: boolean;
+  statusHost: string;
+  statusPort: number;
+  pairToken: string;
+  heartbeatIntervalMs: number;
+  leasePollIntervalMs: number;
+  leaseLimit: number;
+  sendGapMs: number;
+  dryRun: boolean;
+  mediaMaxBytes: number;
+};
+
+function required(name: string, fallback?: string): string {
+  const v = process.env[name]?.trim() || fallback;
+  if (!v) {
+    throw new Error(`Missing required env: ${name}`);
+  }
+  return v;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
+  const agentToken = required("WA_AGENT_TOKEN", "change-me-agent");
+  return {
+    gatewayBaseUrl: required(
+      "WA_GATEWAY_BASE_URL",
+      "http://localhost:8080",
+    ).replace(/\/$/, ""),
+    agentToken,
+    sessionDir: env.WA_SESSION_DIR?.trim() || "./.wwebjs_auth",
+    clientId: env.WA_CLIENT_ID?.trim() || "wa-gateway-local-agent",
+    headless: env.HEADLESS !== "false",
+    statusHost: env.WA_STATUS_HOST?.trim() || "127.0.0.1",
+    statusPort: Number(env.WA_STATUS_PORT || "8787"),
+    pairToken: env.WA_PAIR_TOKEN?.trim() || agentToken,
+    heartbeatIntervalMs: Math.max(
+      5_000,
+      Number(env.WA_HEARTBEAT_INTERVAL_MS || "15000"),
+    ),
+    leasePollIntervalMs: Math.max(
+      500,
+      Number(env.WA_LEASE_POLL_MS || "2000"),
+    ),
+    leaseLimit: Math.min(20, Math.max(1, Number(env.WA_LEASE_LIMIT || "1"))),
+    sendGapMs: Math.max(0, Number(env.SEND_GAP_MS || "1500")),
+    dryRun: env.WA_DRY_RUN === "1" || env.WA_DRY_RUN === "true",
+    mediaMaxBytes: Math.max(
+      64_000,
+      Number(env.WA_MEDIA_MAX_BYTES || String(5 * 1024 * 1024)),
+    ),
+  };
+}

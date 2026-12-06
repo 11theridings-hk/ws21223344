@@ -1,38 +1,47 @@
-/**
- * Local Agent scaffold (Phase 0).
- *
- * Later phases will mirror WS-BOT ops habits (wwebjs + LocalAuth session,
- * QR/status, service scripts) while talking only to the cloud gateway:
- * heartbeat, inbound upload, outbound lease/ack — no business logic, no SK11.
- */
+import { loadDotEnv } from "./load-dotenv.js";
+import { loadConfig } from "./config.js";
+import { GatewayClient } from "./gateway-client.js";
+import { createWhatsAppRuntime } from "./wa-client.js";
+import { startHeartbeatLoop, startOutboundLoop } from "./outbound-loop.js";
+import { createStatusServer } from "./status-server.js";
 
-const gatewayBaseUrl =
-  process.env.WA_GATEWAY_BASE_URL ?? "http://localhost:8080";
-const agentToken = process.env.WA_AGENT_TOKEN ?? "change-me-agent";
-const sessionDir = process.env.WA_SESSION_DIR ?? "./.wwebjs_auth";
+loadDotEnv();
 
-function main() {
-  // eslint-disable-next-line no-console
-  console.log(
-    JSON.stringify(
-      {
-        service: "local-agent",
-        phase: 0,
-        status: "scaffold",
-        gatewayBaseUrl,
-        sessionDir,
-        tokenConfigured: Boolean(agentToken),
-        next: [
-          "Phase 2: wwebjs + LocalAuth (WS-BOT affinity)",
-          "POST /v1/agent/heartbeat",
-          "POST /v1/agent/inbound",
-          "GET /v1/agent/outbound/lease + ack",
-        ],
-      },
-      null,
-      2,
-    ),
-  );
+async function main() {
+  const config = loadConfig();
+  const gateway = new GatewayClient(config);
+  const wa = createWhatsAppRuntime(config, gateway);
+  const app = createStatusServer(config, wa);
+
+  const server = app.listen(config.statusPort, config.statusHost, () => {
+    console.log(
+      `[local-agent] status http://${config.statusHost}:${config.statusPort}`,
+    );
+    console.log(
+      `[local-agent] pair page: /pair?token=***  health: /health`,
+    );
+    console.log(
+      `[local-agent] gateway=${config.gatewayBaseUrl} sessionDir=${config.sessionDir} dryRun=${config.dryRun}`,
+    );
+  });
+
+  const heartbeat = startHeartbeatLoop(config, gateway, wa);
+  const outbound = startOutboundLoop(config, gateway, wa);
+  wa.start();
+
+  const shutdown = (signal: string) => {
+    console.log(`[local-agent] shutting down (${signal})`);
+    heartbeat.stop();
+    outbound.stop();
+    server.close();
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
-main();
+main().catch((e) => {
+  console.error("[local-agent] fatal", e);
+  process.exit(1);
+});
