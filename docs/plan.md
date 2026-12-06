@@ -1,0 +1,29 @@
+# WhatsApp 多專案閘道 — 開發計劃（倉庫準據）
+
+完整原文見同目錄 [whatsapp-multi-project-gateway-plan.pdf](/cursor/stores/self/docs/whatsapp-multi-project-gateway-plan.pdf)。本檔為開工事摘要；細節以 PDF 為準，重大決策後再改版。
+
+## 目標
+
+獨立雲端閘道 + 本機 agent（仿現網 WS-BOT），一號碼服務多業務專案；業務只經標準 API。開發期零依賴 SK11。
+
+## 成功標準（S1–S8）
+
+雙 demo 不串線、白名單／群 JID 路由、≤30s 生效、雲端佇列＋jitter、session 恢復＋冪等、運維對齊、文件齊後可只改 env 切 SK11。
+
+## Monorepo
+
+`packages/contracts` · `cloud-gateway` · `local-agent` · `demo-project` · `docs/` · `docker-compose.yml`
+
+## Phase 順序
+
+0 骨架 → 1 Cloud MVP → 2 Local Agent → 3 Demo → 4 節奏／韌性 → 5 控制台 → 6 SK11 切換（另任務）
+
+## 第一週里程碑
+
+D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙租戶 · D7 文件／回顧
+
+## Phase 0 決策（已落地）
+
+- 佇列：**Postgres MVP**（後續可換 Redis / BullMQ）
+- 交付：monorepo 骨架、`GET /v1/health`、契約套件、docker-compose（Postgres）、CI、`.env.example`、文件目錄
+- 邊界：本倉零 SK11 業務碼
