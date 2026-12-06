@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WA Gateway · Admin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="atmosphere" aria-hidden="true"></div>
+
+    <section id="login-view" class="login-view" hidden>
+      <div class="login-panel">
+        <p class="brand-mark">WA Gateway</p>
+        <h1>Cloud admin</h1>
+        <p class="lede">
+          Manage projects, routing sources, usage, and pacing for the multi-project
+          WhatsApp gateway.
+        </p>
+        <form id="login-form" class="login-form">
+          <label for="api-key">ADMIN_API_KEY</label>
+          <input
+            id="api-key"
+            name="apiKey"
+            type="password"
+            autocomplete="current-password"
+            required
+            placeholder="Paste Railway admin key"
+          />
+          <button type="submit" class="btn primary">Enter console</button>
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+        </form>
+        <p class="hint">
+          Session cookie lasts 7 days. You can also call APIs with
+          <code>Authorization: Bearer &lt;ADMIN_API_KEY&gt;</code>.
+        </p>
+      </div>
+    </section>
+
+    <div id="app-view" class="app-shell" hidden>
+      <header class="topbar">
+        <div class="brand-block">
+          <p class="brand-mark">WA Gateway</p>
+          <p class="brand-sub">Cloud admin console</p>
+        </div>
+        <nav class="tabs" aria-label="Admin sections">
+          <button type="button" class="tab active" data-tab="overview">Overview</button>
+          <button type="button" class="tab" data-tab="projects">Projects</button>
+          <button type="button" class="tab" data-tab="routing">Routing</button>
+          <button type="button" class="tab" data-tab="usage">Usage</button>
+          <button type="button" class="tab" data-tab="settings">Settings</button>
+        </nav>
+        <button type="button" id="logout-btn" class="btn ghost">Sign out</button>
+      </header>
+
+      <main class="main">
+        <section id="panel-overview" class="panel active">
+          <header class="panel-head">
+            <h2>Overview</h2>
+            <p>Agent health, queue depth, and recent pacing — refreshed with the page.</p>
+          </header>
+          <div class="overview-grid" id="overview-grid"></div>
+        </section>
+
+        <section id="panel-projects" class="panel">
+          <header class="panel-head row">
+            <div>
+              <h2>Projects</h2>
+              <p>Create, pause, revoke, and rotate secrets. Tokens show once.</p>
+            </div>
+            <button type="button" class="btn primary" id="new-project-btn">New project</button>
+          </header>
+          <div id="secret-banner" class="secret-banner" hidden></div>
+          <div class="table-wrap">
+            <table id="projects-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Name</th>
+                  <th>Status</th>
+                  <th>Webhook</th>
+                  <th>Rate/min</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="panel-routing" class="panel">
+          <header class="panel-head">
+            <h2>Routing sources</h2>
+            <p>
+              Allowed phones and group JIDs per project. Conflicts with another
+              <em>active</em> project return 409.
+            </p>
+          </header>
+          <div id="routing-list" class="routing-list"></div>
+        </section>
+
+        <section id="panel-usage" class="panel">
+          <header class="panel-head row">
+            <div>
+              <h2>Usage metering</h2>
+              <p>Inbound routed events and outbound sent messages by day / project.</p>
+            </div>
+            <label class="inline-field">
+              Days
+              <select id="usage-days">
+                <option value="7">7</option>
+                <option value="14" selected>14</option>
+                <option value="30">30</option>
+              </select>
+            </label>
+          </header>
+          <div id="usage-summary" class="usage-summary"></div>
+          <div class="chart" id="usage-chart" aria-label="Usage chart"></div>
+          <div class="table-wrap">
+            <table id="usage-table">
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>Project</th>
+                  <th>Inbound</th>
+                  <th>Outbound</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="panel-settings" class="panel">
+          <header class="panel-head">
+            <h2>Settings</h2>
+            <p>Env-safe config only — secret values are never shown.</p>
+          </header>
+          <div id="settings-body" class="settings-body"></div>
+        </section>
+      </main>
+    </div>
+
+    <dialog id="project-dialog">
+      <form method="dialog" id="project-form" class="dialog-form">
+        <h3 id="project-dialog-title">New project</h3>
+        <label>ID <input name="id" required pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,63}" /></label>
+        <label>Name <input name="name" required /></label>
+        <label>Inbound webhook URL <input name="inboundWebhookUrl" type="url" required /></label>
+        <label>Rate limit / min <input name="rateLimitPerMinute" type="number" min="1" placeholder="optional" /></label>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn ghost">Cancel</button>
+          <button type="submit" value="save" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="routing-dialog">
+      <form method="dialog" id="routing-form" class="dialog-form">
+        <h3>Edit routing · <span id="routing-project-id"></span></h3>
+        <label>
+          Allowed phones (one per line)
+          <textarea name="phones" rows="6" placeholder="85291110001"></textarea>
+        </label>
+        <label>
+          Groups (jid|label per line)
+          <textarea name="groups" rows="5" placeholder="120363...@g.us|Ops room"></textarea>
+        </label>
+        <p id="routing-error" class="form-error" hidden></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn ghost">Cancel</button>
+          <button type="submit" value="save" class="btn primary">Save routing</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>

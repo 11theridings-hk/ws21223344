@@ -85,7 +85,9 @@ curl -s https://<your-railway-domain>/v1/health
 
 Expect `"ok":true` and `"database":{"ok":true}`.
 
-Create a project:
+Admin console (Phase 5): open `https://<your-railway-domain>/admin/` and sign in with **`ADMIN_API_KEY`**. Details: [phase-5-admin.md](./phase-5-admin.md).
+
+Create a project (API or console):
 
 ```bash
 curl -s -X POST https://<your-railway-domain>/v1/admin/projects \
@@ -93,6 +95,13 @@ curl -s -X POST https://<your-railway-domain>/v1/admin/projects \
   -H "content-type: application/json" \
   -d '{"id":"demo-a","name":"Demo A","inboundWebhookUrl":"https://example.com/inbound"}'
 ```
+
+### Redeploy after Phase 5
+
+1. Merge/push `main` (Railway watches `packages/cloud-gateway/**`).
+2. Confirm deploy healthy: `/v1/health` + open `/admin/`.
+3. Boot migrate creates `usage_daily` automatically — no manual SQL.
+4. No new secrets required; keep existing `ADMIN_API_KEY` / `AGENT_TOKEN` / `DATABASE_URL`.
 
 ### E. Point home local-agent at Railway
 

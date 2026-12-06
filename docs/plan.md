@@ -55,6 +55,14 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 - Metrics：`GET /v1/admin/metrics`；說明：[phase-4-pacing.md](./phase-4-pacing.md)
 - 本機仍僅 lease→send→ack（無旁路）
 
+## Phase 5（控制台）
+
+- 同 Railway `cloud-gateway` 服務提供 `/admin/` UI（`ADMIN_API_KEY` 登入／session cookie）
+- 專案 CRUD／rotate、路由來源、用量計量（`usage_daily`）、設定／pacing **唯讀**
+- 仿人節奏本身在 **Phase 4 雲端佇列**（env 可調）；控制台不寫入 jitter／限速
+- 計劃 PDF 尚列告警設定／媒體位元組／載入群列表：告警與媒體位元組未做；群列表依 §8A 改為手動貼 JID
+- 說明：[phase-5-admin.md](./phase-5-admin.md)
+
 ## Deploy note
 
 - Cloud gateway → Railway（僅 `cloud-gateway` + Postgres；見 [ops-cloud.md](./ops-cloud.md)）

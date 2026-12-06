@@ -1,6 +1,6 @@
 # API
 
-Phase 1 Cloud Gateway MVP. Base URL example: `http://localhost:8080`.
+Cloud Gateway APIs (Phase 1–5). Base URL example: `http://localhost:8080`.
 
 Auth:
 
@@ -8,7 +8,7 @@ Auth:
 |----------|--------|
 | Project APIs | `Authorization: Bearer <project_token>` |
 | Agent APIs | `Authorization: Bearer <AGENT_TOKEN>` |
-| Admin APIs | `Authorization: Bearer <ADMIN_API_KEY>` (or `X-Admin-Key`) |
+| Admin APIs | `Authorization: Bearer <ADMIN_API_KEY>` (or `X-Admin-Key`), or admin session cookie from `POST /v1/admin/session` |
 
 ## Health
 
@@ -16,14 +16,32 @@ Auth:
 |--------|------|------|
 | `GET` | `/v1/health` | none |
 
-## Admin (project CRUD)
+## Admin console (UI)
+
+| Method | Path | Auth |
+|--------|------|------|
+| `GET` | `/admin/` | Browser UI (login with `ADMIN_API_KEY`) |
+
+See [phase-5-admin.md](./phase-5-admin.md).
+
+## Admin (session + projects + routing + usage)
 
 | Method | Path | Notes |
 |--------|------|-------|
+| `POST` | `/v1/admin/session` | Login; sets HttpOnly cookie |
+| `GET` | `/v1/admin/session` | Session check |
+| `DELETE` | `/v1/admin/session` | Logout |
 | `POST` | `/v1/admin/projects` | Create project; returns plaintext `token` once |
 | `GET` | `/v1/admin/projects` | List projects |
-| `PATCH` | `/v1/admin/projects/:id` | Set `status`: active / paused / revoked |
+| `GET` | `/v1/admin/projects/:id` | Project + routing snapshot |
+| `PATCH` | `/v1/admin/projects/:id` | `status` / `name` / `inboundWebhookUrl` / `rateLimitPerMinute` |
+| `POST` | `/v1/admin/projects/:id/rotate-token` | New project token (once) |
+| `POST` | `/v1/admin/projects/:id/rotate-webhook-secret` | New webhook secret (once) |
+| `GET` | `/v1/admin/routing` | All project routing + merged active map |
+| `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (same conflict rules) |
+| `GET` | `/v1/admin/usage?days=14` | Inbound/outbound metering by day/project |
 | `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, pacing config |
+| `GET` | `/v1/admin/settings` | Agent/health + pacing + env-safe config (no secret values) |
 
 Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or direct DB).
 

@@ -14,6 +14,7 @@ import {
   mergeRoutingForAgent,
   resolveProjectForInbound,
 } from "../repos/routing.js";
+import { bumpUsage } from "../repos/usage.js";
 
 const HeartbeatSchema = z.object({
   sessionStatus: z
@@ -129,6 +130,13 @@ export function createAgentRouter(config: AppConfig): Router {
           "Leased job not found or already acked",
         );
       }
+      if (parsed.data.result === "sent") {
+        try {
+          await bumpUsage(pool, job.projectId, "outbound");
+        } catch {
+          // Metering must not fail the ack path.
+        }
+      }
       res.json({ ok: true, message: job });
     }),
   );
@@ -205,6 +213,12 @@ export function createAgentRouter(config: AppConfig): Router {
         }
       } catch (err) {
         deliveryError = err instanceof Error ? err.message : "webhook_failed";
+      }
+
+      try {
+        await bumpUsage(pool, projectId, "inbound");
+      } catch {
+        // Metering must not fail inbound routing.
       }
 
       res.json({

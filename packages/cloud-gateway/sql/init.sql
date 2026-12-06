@@ -73,3 +73,15 @@ CREATE TABLE IF NOT EXISTS send_intervals (
 
 CREATE INDEX IF NOT EXISTS send_intervals_sent_at_idx
   ON send_intervals (sent_at DESC);
+
+-- Phase 5: daily usage metering (inbound routed + outbound sent)
+CREATE TABLE IF NOT EXISTS usage_daily (
+  day DATE NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
+  inbound_count BIGINT NOT NULL DEFAULT 0,
+  outbound_count BIGINT NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, project_id)
+);
+
+CREATE INDEX IF NOT EXISTS usage_daily_day_idx
+  ON usage_daily (day DESC);

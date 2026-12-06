@@ -75,3 +75,69 @@ export async function updateProjectStatus(
   );
   return result.rows[0] ?? null;
 }
+
+export async function updateProject(
+  pool: Pool,
+  id: string,
+  patch: {
+    status?: ProjectRow["status"];
+    name?: string;
+    inboundWebhookUrl?: string;
+    rateLimitPerMinute?: number | null;
+  },
+): Promise<ProjectRow | null> {
+  const current = await getProjectById(pool, id);
+  if (!current) {
+    return null;
+  }
+  const result = await pool.query<ProjectRow>(
+    `UPDATE projects
+     SET status = $2,
+         name = $3,
+         inbound_webhook_url = $4,
+         rate_limit_per_minute = $5,
+         updated_at = now()
+     WHERE id = $1
+     RETURNING *`,
+    [
+      id,
+      patch.status ?? current.status,
+      patch.name ?? current.name,
+      patch.inboundWebhookUrl ?? current.inbound_webhook_url,
+      patch.rateLimitPerMinute !== undefined
+        ? patch.rateLimitPerMinute
+        : current.rate_limit_per_minute,
+    ],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function rotateProjectToken(
+  pool: Pool,
+  id: string,
+  tokenHash: string,
+): Promise<ProjectRow | null> {
+  const result = await pool.query<ProjectRow>(
+    `UPDATE projects
+     SET token_hash = $2, updated_at = now()
+     WHERE id = $1
+     RETURNING *`,
+    [id, tokenHash],
+  );
+  return result.rows[0] ?? null;
+}
+
+export async function rotateWebhookSecret(
+  pool: Pool,
+  id: string,
+  secret: string,
+): Promise<ProjectRow | null> {
+  const result = await pool.query<ProjectRow>(
+    `UPDATE projects
+     SET inbound_webhook_secret = $2, updated_at = now()
+     WHERE id = $1
+     RETURNING *`,
+    [id, secret],
+  );
+  return result.rows[0] ?? null;
+}

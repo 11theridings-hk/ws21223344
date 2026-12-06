@@ -22,14 +22,22 @@
    - demo-a：`https://<ngrok>/inbound`
    - demo-b：`https://<ngrok>/b/inbound`
 
+## 雲端控制台（Phase 5）
+
+- 網址：`https://wa-bot-2424242.up.railway.app/admin/`（或你的 Railway 網域 `/admin/`）
+- 登入：貼上 Railway 變數 **`ADMIN_API_KEY`**（會寫入 7 天 HttpOnly cookie）
+- 可做：專案建立／暫停／撤銷、旋轉 token／webhook secret（只顯示一次）、改白名單／群 JID、看用量、看 pacing／設定（不含密文）
+- 詳見 [phase-5-admin.md](./phase-5-admin.md)
+
 ## 日常檢查
 
 | 項目 | 做法 |
 |------|------|
-| Agent 是否在線 | `.\scripts\health-local-stack.ps1` 或開 Railway health |
+| Agent 是否在線 | `.\scripts\health-local-stack.ps1`、Railway health，或控制台 Overview |
 | 掃碼配對（僅失聯時） | `http://127.0.0.1:8787/pair?token=<token>` |
 | 日誌 | `logs\local-agent.out.log`、`demo-a.out.log` 等 |
-| 佇列 / 死信 | Admin `GET /v1/admin/metrics` 看 `depth.dead`、`queued` |
+| 佇列 / 死信 | 控制台 Overview，或 `GET /v1/admin/metrics` 看 `depth.dead`、`queued` |
+| 用量 | 控制台 Usage，或 `GET /v1/admin/usage?days=14` |
 
 ## 停止
 

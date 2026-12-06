@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import type { AppConfig } from "./config.js";
+import { ADMIN_COOKIE, parseCookies } from "./cookies.js";
 import { hashToken, safeEqual } from "./crypto.js";
 import { HttpError } from "./errors.js";
 import { requirePool } from "./require-db.js";
@@ -22,9 +23,19 @@ function bearerToken(req: Request): string | null {
   return token.trim();
 }
 
+export function readAdminCredential(req: Request): string | null {
+  const fromHeader =
+    bearerToken(req) ?? req.header("x-admin-key") ?? null;
+  if (fromHeader) {
+    return fromHeader;
+  }
+  const cookies = parseCookies(req);
+  return cookies[ADMIN_COOKIE] ?? null;
+}
+
 export function requireAdmin(config: AppConfig) {
   return (req: Request, _res: Response, next: NextFunction) => {
-    const token = bearerToken(req) ?? req.header("x-admin-key") ?? null;
+    const token = readAdminCredential(req);
     if (!token || !safeEqual(token, config.adminApiKey)) {
       next(new HttpError(401, "unauthorized", "Invalid admin credentials"));
       return;

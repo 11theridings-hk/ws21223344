@@ -151,6 +151,21 @@ jobs:
             -H "authorization: Bearer ${TOKEN_A}")"
           echo "$STATUS" | grep -q '"status":"sent"'
 
+          # Phase 5 admin console + usage/settings
+          curl -sf http://127.0.0.1:8080/admin/ | grep -q 'WA Gateway'
+          curl -sf http://127.0.0.1:8080/v1/admin/usage?days=7 \
+            -H "authorization: Bearer ${ADMIN_API_KEY}" | grep -q '"ok":true'
+          curl -sf http://127.0.0.1:8080/v1/admin/settings \
+            -H "authorization: Bearer ${ADMIN_API_KEY}" | grep -q '"env"'
+          curl -sf -X POST http://127.0.0.1:8080/v1/admin/session \
+            -H "content-type: application/json" \
+            -d "{\"apiKey\":\"${ADMIN_API_KEY}\"}" \
+            -c /tmp/admin.cookie | grep -q '"authenticated":true'
+          curl -sf http://127.0.0.1:8080/v1/admin/session -b /tmp/admin.cookie \
+            | grep -q '"authenticated":true'
+          curl -sf http://127.0.0.1:8080/v1/admin/routing \
+            -H "authorization: Bearer ${ADMIN_API_KEY}" | grep -q '"snapshots"'
+
       - name: Dual-tenant demo smoke (Phase 3)
         env:
           ADMIN_API_KEY: ci-admin-key
@@ -158,7 +173,8 @@ jobs:
           GW: http://127.0.0.1:8080
         run: |
           set -euo pipefail
-          psql "$DATABASE_URL" -c "TRUNCATE outbound_jobs, routing_snapshots, projects CASCADE;"
+          psql "$DATABASE_URL" -c "TRUNCATE usage_daily, send_intervals, outbound_jobs, routing_snapshots, projects, pacing_state CASCADE;" || \
+            psql "$DATABASE_URL" -c "TRUNCATE outbound_jobs, routing_snapshots, projects CASCADE;"
           node packages/cloud-gateway/dist/index.js &
           pid=$!
           cleanup() { kill "$pid" 2>/dev/null || true; }
@@ -181,7 +197,7 @@ jobs:
           MIN_REPLY_DELAY_MS: "0"
         run: |
           set -euo pipefail
-          psql "$DATABASE_URL" -c "TRUNCATE send_intervals, outbound_jobs, routing_snapshots, projects, pacing_state CASCADE;" || \
+          psql "$DATABASE_URL" -c "TRUNCATE usage_daily, send_intervals, outbound_jobs, routing_snapshots, projects, pacing_state CASCADE;" || \
             psql "$DATABASE_URL" -c "TRUNCATE outbound_jobs, routing_snapshots, projects CASCADE;"
           psql "$DATABASE_URL" -f packages/cloud-gateway/sql/init.sql
           node packages/cloud-gateway/dist/index.js &
