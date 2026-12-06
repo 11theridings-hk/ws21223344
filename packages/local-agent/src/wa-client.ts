@@ -197,7 +197,7 @@ export function createWhatsAppRuntime(
     }
     const lidDigits = digitsOnly(raw.includes("@") ? raw.split("@")[0]! : raw);
     // Never map a LID identity onto itself — that poisons inbound as "phone".
-    if (lidDigits && lidDigits === phoneDigits) {
+    if (raw.endsWith("@lid") && lidDigits && lidDigits === phoneDigits) {
       return;
     }
     let changed = false;
@@ -492,7 +492,7 @@ export function createWhatsAppRuntime(
         chatId,
       );
 
-      await gateway.postInbound({
+      const ack = await gateway.postInbound({
         eventId: messageId || `evt-${Date.now()}`,
         chatType,
         chatId,
@@ -505,6 +505,15 @@ export function createWhatsAppRuntime(
           ...(mediaRaw && typeof mediaRaw === "object" ? mediaRaw : {}),
         },
       });
+      try {
+        const summary =
+          ack && typeof ack === "object"
+            ? JSON.stringify(ack).slice(0, 240)
+            : String(ack);
+        console.log("[wa] gateway inbound ack", summary);
+      } catch {
+        // ignore ack log failures
+      }
     } catch (e) {
       console.error("[wa] handleIncoming error", e);
       state.lastError = e instanceof Error ? e.message : String(e);
@@ -568,6 +577,100 @@ export function createWhatsAppRuntime(
     }
   }
 
+  /**
+   * After reconnect, WhatsApp may leave unread DMs without emitting `message`.
+   * Warm @lid→phone from open chats and replay recent unread/recent inbound.
+   */
+  async function warmLidMapAndCatchUp(
+    active: InstanceType<typeof Client>,
+  ): Promise<void> {
+    const bootMs = Date.now();
+    try {
+      const chats = await active.getChats();
+      let warmed = 0;
+      let replayed = 0;
+      const sorted = [...chats].sort(
+        (a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0),
+      );
+      for (const chat of sorted.slice(0, 40)) {
+        const id = String(
+          (chat as { id?: { _serialized?: string } }).id?._serialized || "",
+        );
+        if (!id || id.endsWith("@g.us") || id.endsWith("@broadcast")) {
+          continue;
+        }
+
+        const chatAny = chat as {
+          unreadCount?: number;
+          getContact?: () => Promise<{
+            number?: string;
+            id?: { user?: string; _serialized?: string };
+          }>;
+          fetchMessages?: (o: { limit: number }) => Promise<Message[]>;
+        };
+
+        if (id.endsWith("@lid")) {
+          try {
+            const contact = await chatAny.getContact?.();
+            const n = digitsOnly(
+              String(contact?.number || contact?.id?.user || ""),
+            );
+            const serialized = String(contact?.id?._serialized || "");
+            const lidDigits = digitsOnly(id.split("@")[0] || "");
+            if (
+              n.length >= 8 &&
+              !serialized.endsWith("@lid") &&
+              n !== lidDigits
+            ) {
+              rememberLidPhone(id, n);
+              warmed += 1;
+            }
+          } catch {
+            // best-effort warm
+          }
+        } else {
+          const phone = phoneFromChatId(id);
+          if (phone) {
+            rememberLidPhone(id, phone);
+          }
+        }
+
+        const unread = Math.max(0, Number(chatAny.unreadCount || 0));
+        const fetchLimit = Math.min(10, Math.max(unread, 3));
+        let msgs: Message[] = [];
+        try {
+          msgs = (await chatAny.fetchMessages?.({ limit: fetchLimit })) || [];
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(msgs)) {
+          continue;
+        }
+        for (const msg of msgs) {
+          if (msg.fromMe || msg.isStatus) {
+            continue;
+          }
+          const tsMs = Number(msg.timestamp || 0) * 1000;
+          const recent =
+            unread > 0 || (tsMs > 0 && tsMs >= bootMs - 5 * 60_000);
+          if (!recent) {
+            continue;
+          }
+          await handleIncoming(msg);
+          replayed += 1;
+        }
+      }
+      console.log(
+        `[wa] catch-up done warmed=${warmed} replayed=${replayed} mapSize=${lidToPhone.size}`,
+      );
+    } catch (e) {
+      console.warn(
+        "[wa] catch-up failed",
+        e instanceof Error ? e.message : e,
+      );
+    }
+  }
+
   function attachClientHandlers(active: InstanceType<typeof Client>): void {
     active.on("qr", (qr: string) => {
       void (async () => {
@@ -610,6 +713,7 @@ export function createWhatsAppRuntime(
         state.me = null;
       }
       console.log("[wa] ready", state.me || "");
+      void warmLidMapAndCatchUp(active);
     });
 
     active.on("auth_failure", (msg: string) => {
