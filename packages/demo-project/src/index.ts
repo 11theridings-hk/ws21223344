@@ -3,7 +3,7 @@
  * Verifies inbound HMAC, syncs routing to the cloud gateway, replies via POST /v1/messages.
  */
 import express from "express";
-import { loadConfig } from "./config.js";
+import { hasRoutingToSync, loadConfig } from "./config.js";
 import { ProjectGatewayClient } from "./gateway.js";
 import { verifyWebhookSignature } from "./hmac.js";
 
@@ -65,6 +65,14 @@ app.get("/health", (_req, res) => {
 });
 
 app.post("/sync-routing", async (_req, res) => {
+  if (!hasRoutingToSync(config)) {
+    res.status(400).json({
+      ok: false,
+      error:
+        "routing_sync_refused_empty: set WA_ALLOWED_PHONES and/or WA_GROUPS before PUT /v1/routing (empty would wipe the whitelist)",
+    });
+    return;
+  }
   try {
     const result = await gateway.putRouting();
     res.json({ ok: true, result });
@@ -163,14 +171,22 @@ app.post("/inbound", async (req, res) => {
 async function main() {
   const syncOnBoot = process.env.DEMO_SYNC_ON_BOOT !== "0";
   if (syncOnBoot && config.projectToken !== "change-me-project") {
-    try {
-      const result = await gateway.putRouting();
-      console.log(`[demo ${config.projectId}] routing synced`, result);
-    } catch (e) {
-      console.warn(
-        `[demo ${config.projectId}] routing sync skipped/failed:`,
-        e instanceof Error ? e.message : e,
+    if (!hasRoutingToSync(config)) {
+      // Never PUT empty allowedPhones/groups — that wiped cloud whitelist.
+      console.log(
+        `[demo ${config.projectId}] boot routing sync skipped (WA_ALLOWED_PHONES / WA_GROUPS empty). ` +
+          `Set them then POST /sync-routing, or PUT ${config.gatewayBaseUrl}/v1/routing with Bearer project token.`,
       );
+    } else {
+      try {
+        const result = await gateway.putRouting();
+        console.log(`[demo ${config.projectId}] routing synced`, result);
+      } catch (e) {
+        console.warn(
+          `[demo ${config.projectId}] routing sync skipped/failed:`,
+          e instanceof Error ? e.message : e,
+        );
+      }
     }
   }
 

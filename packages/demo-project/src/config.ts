@@ -65,3 +65,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DemoConfig {
     autoReply: env.DEMO_AUTO_REPLY !== "0" && env.DEMO_AUTO_REPLY !== "false",
   };
 }
+
+/** True when env provides phones and/or groups to push — never treat empty as "clear whitelist". */
+export function hasRoutingToSync(config: DemoConfig): boolean {
+  return config.allowedPhones.length > 0 || config.groups.length > 0;
+}

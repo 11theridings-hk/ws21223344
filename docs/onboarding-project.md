@@ -6,7 +6,7 @@ Connect a new business app to the WhatsApp multi-project gateway using env only.
 
 - Cloud gateway + Postgres running (`docker compose up --build` or local `npm run start:cloud`)
 - Admin API key (`ADMIN_API_KEY`)
-- A public (or tunnel) HTTPS URL for your inbound webhook, or `http://127.0.0.1:PORT/inbound` for local demos
+- A public (or tunnel) HTTPS URL for your inbound webhook when the gateway is remote (Railway) — use **ngrok** (or similar) aimed at `DEMO_PORT`. Pure local compose may use `http://127.0.0.1:PORT/inbound`.
 
 ## 1. Register the project (admin)
 
@@ -51,10 +51,28 @@ npm run build -w @wa-gateway/demo-project
 npm run start -w @wa-gateway/demo-project
 ```
 
-On boot (default) the demo `PUT`s `/v1/routing`. Or call:
+### Routing sync (do not wipe the whitelist)
+
+Boot sync runs only when `WA_ALLOWED_PHONES` and/or `WA_GROUPS` are **non-empty**. An empty PUT used to clear cloud routing — that is refused now.
 
 ```bash
+# after start, if phones were set in env:
 curl -s -X POST http://127.0.0.1:3091/sync-routing
+
+# or set routing directly on the gateway:
+curl -s -X PUT "$GW/v1/routing" \
+  -H "authorization: Bearer $WA_PROJECT_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"allowedPhones":["85291110001"],"groups":[]}'
+```
+
+### Remote gateway → local inbound (ngrok)
+
+If cloud-gateway runs on Railway, register an **ngrok** URL, not localhost:
+
+```bash
+ngrok http 3091   # same as DEMO_PORT
+# inboundWebhookUrl = https://<subdomain>.ngrok-free.app/inbound  (step 1)
 ```
 
 ## 4. Verify
