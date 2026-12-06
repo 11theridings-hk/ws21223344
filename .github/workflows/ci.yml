@@ -54,14 +54,16 @@ jobs:
 
       - name: Healthcheck
         run: |
+          set -euo pipefail
           node packages/cloud-gateway/dist/index.js &
           pid=$!
           cleanup() { kill "$pid" 2>/dev/null || true; }
           trap cleanup EXIT
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8080/v1/health | tee /tmp/health.json; then
-              grep -q '"ok":true' /tmp/health.json
-              grep -q '"service":"cloud-gateway"' /tmp/health.json
+            if body="$(curl -sf http://127.0.0.1:8080/v1/health)"; then
+              printf '%s\n' "$body" | tee /tmp/health.json
+              echo "$body" | grep -q '"ok":true'
+              echo "$body" | grep -q '"service":"cloud-gateway"'
               exit 0
             fi
             sleep 1
