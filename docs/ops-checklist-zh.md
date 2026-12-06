@@ -27,6 +27,7 @@
 - 網址：`https://wa-bot-2424242.up.railway.app/admin/`（或你的 Railway 網域 `/admin/`）
 - 登入：貼上 Railway 變數 **`ADMIN_API_KEY`**（會寫入 7 天 HttpOnly cookie）
 - 可做：專案建立／暫停／撤銷、旋轉 token／webhook secret（只顯示一次）、改白名單／群 JID、用量（條數＋位元組）、**調整 pacing／jitter**（寫入 DB 即生效）、**Resend 告警**
+- **白名單互斥：**同一電話或群 JID 不可同時掛在兩個**啟用中**專案；第二次 `PUT /v1/routing`（或控制台儲存路由）重疊會回 **409** `routing_conflict`，原專案繼續收訊
 - 介面預設繁中（zh-HK），右上可切換 **中文／English**（偏好存瀏覽器）
 - 詳見 [phase-5-admin.md](./phase-5-admin.md)
 

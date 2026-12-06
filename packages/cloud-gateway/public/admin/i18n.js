@@ -37,7 +37,7 @@ const dict = {
     "projects.empty": "尚未有專案。按「新增專案」開始。",
     "routing.title": "路由來源",
     "routing.lede":
-      "各專案允許的電話與群組 JID。與另一個 <em>啟用中</em>專案衝突時會回傳 409。",
+      "各專案允許的電話與群組 JID。同一號碼／群不可掛兩個<em>啟用中</em>專案白名單；第二次儲存重疊會回 <code>409 routing_conflict</code>，原專案繼續收訊。",
     "routing.empty": "尚未有路由資料。請先建立專案。",
     "routing.phones": "電話",
     "routing.groups": "群組",
@@ -201,7 +201,7 @@ const dict = {
     "projects.empty": 'No projects yet. Click "New project" to start.',
     "routing.title": "Routing sources",
     "routing.lede":
-      "Allowed phones and group JIDs per project. Conflicts with another <em>active</em> project return 409.",
+      "Allowed phones and group JIDs per project. The same phone/group cannot join two <em>active</em> whitelists — a second overlapping save returns <code>409 routing_conflict</code>; the first project keeps receiving.",
     "routing.empty": "No routing data yet. Create a project first.",
     "routing.phones": "Phones",
     "routing.groups": "Groups",

@@ -78,7 +78,7 @@ On Windows, prefer one command that starts demos + proxy + local-agent:
 .\scripts\start-local-stack.ps1 -StartNgrok
 ```
 
-One phone (or group JID) can belong to **only one active project** — `PUT /v1/routing` returns **409** `routing_conflict` on overlap.
+One phone (or group JID) can belong to **only one active project** whitelist — a second `PUT /v1/routing` that overlaps returns **409** `routing_conflict`; the first project keeps the binding and keeps receiving inbound.
 
 Onboarding: [docs/onboarding-project.md](../../docs/onboarding-project.md).  
 Dual-tenant smoke: [scripts/smoke-dual-tenant.sh](../../scripts/smoke-dual-tenant.sh).

@@ -55,6 +55,8 @@ npm run start -w @wa-gateway/demo-project
 
 Boot sync runs only when `WA_ALLOWED_PHONES` and/or `WA_GROUPS` are **non-empty**. An empty PUT used to clear cloud routing — that is refused now.
 
+**Exclusivity:** the same phone or group JID cannot be on two **active** project whitelists. If another active project already owns the number/JID, your `PUT /v1/routing` gets **409** `routing_conflict` and that first project keeps receiving.
+
 ```bash
 # after start, if phones were set in env:
 curl -s -X POST http://127.0.0.1:3091/sync-routing
@@ -111,6 +113,6 @@ Outbound is queued on the cloud; the local agent leases and sends. No direct Wha
 - [ ] Project created; token + webhook secret stored  
 - [ ] Inbound URL reachable by the gateway  
 - [ ] HMAC verified (`x-wa-timestamp` + `x-wa-signature`)  
-- [ ] Routing synced (phones / group JIDs unique across active projects)  
+- [ ] Routing synced (phones / group JIDs unique across active projects; overlap → 409 `routing_conflict`, incumbent keeps inbound)  
 - [ ] Test DM/group inbound routes to the correct project only  
 - [ ] Test outbound via `/v1/messages`

@@ -2,6 +2,8 @@
 
 Independent cloud gateway + local agent so one WhatsApp number can serve many business projects over a standard HTTPS API.
 
+**Routing exclusivity:** the same phone or group JID cannot sit on two **active** project whitelists. A second `PUT /v1/routing` (or admin routing save) that overlaps returns **409** `routing_conflict`; the first project keeps the binding and keeps receiving inbound.
+
 **Boundary:** zero SK11 business code in this repo. Existing WS-BOT / SK11 stay untouched until Phase 6 cutover.
 
 ## Monorepo

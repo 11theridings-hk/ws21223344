@@ -68,7 +68,7 @@ curl -s -X PUT "$GW/v1/routing" \
   }' | jq
 ```
 
-Conflict example (should 409):
+Conflict example (should **409** `routing_conflict`; project A keeps `85291110001` and keeps receiving):
 
 ```bash
 curl -s -X PUT "$GW/v1/routing" \

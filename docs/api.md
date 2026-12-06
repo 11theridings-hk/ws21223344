@@ -38,7 +38,7 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `POST` | `/v1/admin/projects/:id/rotate-token` | New project token (once) |
 | `POST` | `/v1/admin/projects/:id/rotate-webhook-secret` | New webhook secret (once) |
 | `GET` | `/v1/admin/routing` | All project routing + merged active map |
-| `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (same conflict rules) |
+| `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (same exclusivity: **409** `routing_conflict`; incumbent keeps inbound) |
 | `GET` | `/v1/admin/usage?days=14` | Inbound/outbound counts + bytes by day/project |
 | `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, effective pacing |
 | `PATCH` | `/v1/admin/pacing` | Persist + apply jitter/delay/rate knobs (DB overrides env) |
@@ -53,7 +53,7 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `PUT` | `/v1/routing` | Full snapshot; rejects phone/group conflicts with other **active** projects (`409`) |
+| `PUT` | `/v1/routing` | Full snapshot; same phone/group cannot join two **active** whitelists — overlap → **409** `routing_conflict` (first project keeps receiving) |
 | `GET` | `/v1/routing` | Read own snapshot |
 | `POST` | `/v1/messages` | Enqueue text outbound; optional `priority` (`conversation`\|`system`\|`broadcast`); idempotent on `(projectId, idempotencyKey)` |
 | `GET` | `/v1/messages/:id` | Status |

@@ -31,7 +31,7 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 ## Phase 1（Cloud MVP）
 
 - Admin project CRUD（`/v1/admin/projects` + seed CLI）
-- `PUT/GET /v1/routing` + phone/group 衝突檢測
+- `PUT/GET /v1/routing` + phone/group 衝突檢測（同一電話／群不可掛兩個啟用中專案白名單；第二次 PUT → **409** `routing_conflict`，原專案繼續收訊）
 - `POST/GET /v1/messages` → Postgres `outbound_jobs`
 - Agent：heartbeat、inbound、outbound/lease、ack、merged routing
 - Auth：project token ≠ agent token ≠ admin key
