@@ -1,0 +1,41 @@
+# WhatsApp multi-project gateway
+
+Independent cloud gateway + local agent so one WhatsApp number can serve many business projects over a standard HTTPS API.
+
+**Boundary:** zero SK11 business code in this repo. Existing WS-BOT / SK11 stay untouched until Phase 6 cutover.
+
+## Monorepo
+
+| Path | Role |
+|------|------|
+| `packages/contracts` | Shared Zod schemas / TypeScript types |
+| `packages/cloud-gateway` | Cloud service (routing, queue, APIs) |
+| `packages/local-agent` | On-prem wwebjs agent (scaffold; WS-BOT affinity later) |
+| `packages/demo-project` | Demo business project mock (not SK11) |
+| `docs/` | Architecture, API, ops, onboarding |
+
+## Phase 0 decisions
+
+- **Queue:** Postgres MVP (`FOR UPDATE SKIP LOCKED` later); Redis optional later.
+- **Health:** `GET /v1/health` on cloud-gateway.
+
+## Quick start
+
+```bash
+cp .env.example .env
+npm install
+docker compose up -d postgres
+npm run dev:cloud
+curl -s http://localhost:8080/v1/health
+```
+
+Or run gateway + Postgres together:
+
+```bash
+docker compose up --build
+curl -s http://localhost:8080/v1/health
+```
+
+## Docs
+
+See [docs/plan.md](docs/plan.md) for the development plan (source of truth in-repo).

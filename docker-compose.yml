@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: wa
+      POSTGRES_PASSWORD: wa
+      POSTGRES_DB: wa_gateway
+    ports:
+      - "5432:5432"
+    volumes:
+      - wa_pg_data:/var/lib/postgresql/data
+      - ./packages/cloud-gateway/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wa -d wa_gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  cloud-gateway:
+    build:
+      context: .
+      dockerfile: packages/cloud-gateway/Dockerfile
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://wa:wa@postgres:5432/wa_gateway
+      QUEUE_BACKEND: postgres
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-me-admin}
+      AGENT_TOKEN: ${AGENT_TOKEN:-change-me-agent}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  wa_pg_data:
