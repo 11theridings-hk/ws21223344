@@ -20,6 +20,7 @@ Independent cloud gateway + local agent so one WhatsApp number can serve many bu
 - **Health:** `GET /v1/health` on cloud-gateway.
 - **Phase 1:** project admin CRUD, routing + conflicts, messages queue, agent heartbeat/inbound/lease/ack. See [docs/phase-1-curl.md](docs/phase-1-curl.md).
 - **Phase 2:** local-agent (wwebjs + LocalAuth, QR/status, inbound + lease/ack). See [docs/ops-local.md](docs/ops-local.md).
+- **Phase 3:** demo-project A/B + onboarding. See [docs/onboarding-project.md](docs/onboarding-project.md).
 
 ## Quick start
 

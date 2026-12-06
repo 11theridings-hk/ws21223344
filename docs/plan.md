@@ -42,3 +42,9 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 - `packages/local-agent`：wwebjs + LocalAuth、QR/status、heartbeat
 - 入站文字＋媒體白名單 stub → cloud inbound；出站僅 lease→send→ack（無旁路）
 - 運維：[ops-local.md](./ops-local.md)（對齊 WS-BOT 習慣，零 SK11）
+
+## Phase 3（Demo 業務專案）
+
+- `packages/demo-project`：HMAC inbound、PUT routing、POST messages（A/B env）
+- 接入說明：[onboarding-project.md](./onboarding-project.md)
+- 雙租戶煙測：`scripts/smoke-dual-tenant.sh`

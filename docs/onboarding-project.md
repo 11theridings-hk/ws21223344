@@ -1,14 +1,96 @@
-# Onboarding a business project
+# Onboard a business project (~10 minutes)
 
-Stub — Phase 3 will turn this into a ~10 minute checklist.
+Connect a new business app to the WhatsApp multi-project gateway using env only. **Not SK11** — demos live in `packages/demo-project`.
 
-## Planned env
+## Prerequisites
+
+- Cloud gateway + Postgres running (`docker compose up --build` or local `npm run start:cloud`)
+- Admin API key (`ADMIN_API_KEY`)
+- A public (or tunnel) HTTPS URL for your inbound webhook, or `http://127.0.0.1:PORT/inbound` for local demos
+
+## 1. Register the project (admin)
 
 ```bash
-WA_GATEWAY_BASE_URL=
-WA_PROJECT_ID=
-WA_PROJECT_TOKEN=
-WA_INBOUND_WEBHOOK_SECRET=
+export GW=http://localhost:8080
+export ADMIN=change-me-admin
+
+curl -s -X POST "$GW/v1/admin/projects" \
+  -H "authorization: Bearer $ADMIN" \
+  -H "content-type: application/json" \
+  -d '{
+    "id": "demo-a",
+    "name": "Demo A",
+    "inboundWebhookUrl": "http://127.0.0.1:3091/inbound"
+  }' | tee /tmp/project.json
 ```
 
-Demo scaffold: `packages/demo-project` (not SK11).
+Save once:
+
+- `token` → `WA_PROJECT_TOKEN`
+- `inboundWebhookSecret` → `WA_INBOUND_WEBHOOK_SECRET`
+
+## 2. Configure env
+
+```bash
+WA_GATEWAY_BASE_URL=http://localhost:8080
+WA_PROJECT_ID=demo-a
+WA_PROJECT_TOKEN=...          # from step 1
+WA_INBOUND_WEBHOOK_SECRET=... # from step 1
+WA_ALLOWED_PHONES=85291110001
+WA_GROUPS=120363xxxxxx@g.us|Finance
+DEMO_PORT=3091
+```
+
+Second tenant: copy `packages/demo-project/env/demo-b.env.example` with a different id, phones, groups, and port (`3092`).
+
+## 3. Run the demo (or your app)
+
+```bash
+npm run build -w @wa-gateway/demo-project
+# with env exported / sourced:
+npm run start -w @wa-gateway/demo-project
+```
+
+On boot (default) the demo `PUT`s `/v1/routing`. Or call:
+
+```bash
+curl -s -X POST http://127.0.0.1:3091/sync-routing
+```
+
+## 4. Verify
+
+```bash
+curl -s http://127.0.0.1:3091/health
+curl -s http://127.0.0.1:3091/routing
+```
+
+Agent-side inbound (after local-agent is up) for a whitelisted phone should hit **only** this project’s webhook. Dual-tenant smoke:
+
+```bash
+# gateway must be up; script creates demo-a/demo-b and checks no cross-route
+bash scripts/smoke-dual-tenant.sh
+```
+
+## 5. Send a message from the business app
+
+```bash
+curl -s -X POST "$GW/v1/messages" \
+  -H "authorization: Bearer $WA_PROJECT_TOKEN" \
+  -H "content-type: application/json" \
+  -d '{
+    "to": "85291110001",
+    "text": "hello",
+    "idempotencyKey": "onboard-1"
+  }'
+```
+
+Outbound is queued on the cloud; the local agent leases and sends. No direct WhatsApp API from the business project.
+
+## Checklist
+
+- [ ] Project created; token + webhook secret stored  
+- [ ] Inbound URL reachable by the gateway  
+- [ ] HMAC verified (`x-wa-timestamp` + `x-wa-signature`)  
+- [ ] Routing synced (phones / group JIDs unique across active projects)  
+- [ ] Test DM/group inbound routes to the correct project only  
+- [ ] Test outbound via `/v1/messages`

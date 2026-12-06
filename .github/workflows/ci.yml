@@ -134,3 +134,23 @@ jobs:
           STATUS="$(curl -sf "http://127.0.0.1:8080/v1/messages/${MSG_ID}" \
             -H "authorization: Bearer ${TOKEN_A}")"
           echo "$STATUS" | grep -q '"status":"sent"'
+
+      - name: Dual-tenant demo smoke (Phase 3)
+        env:
+          ADMIN_API_KEY: ci-admin-key
+          AGENT_TOKEN: ci-agent-token
+          GW: http://127.0.0.1:8080
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -c "TRUNCATE outbound_jobs, routing_snapshots, projects CASCADE;"
+          node packages/cloud-gateway/dist/index.js &
+          pid=$!
+          cleanup() { kill "$pid" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for i in $(seq 1 30); do
+            curl -sf http://127.0.0.1:8080/v1/health >/dev/null && break
+            if [ "$i" -eq 30 ]; then exit 1; fi
+            sleep 1
+          done
+          chmod +x scripts/smoke-dual-tenant.sh
+          bash scripts/smoke-dual-tenant.sh
