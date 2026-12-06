@@ -72,6 +72,12 @@ node scripts/dual-demo-proxy.mjs   # PROXY_PORT=3090 DEMO_A_PORT=3089 DEMO_B_POR
 # inboundWebhookUrl = https://xxxx.ngrok-free.app/b/inbound
 ```
 
+On Windows, prefer one command that starts demos + proxy + local-agent:
+
+```powershell
+.\scripts\start-local-stack.ps1 -StartNgrok
+```
+
 One phone (or group JID) can belong to **only one active project** — `PUT /v1/routing` returns **409** `routing_conflict` on overlap.
 
 Onboarding: [docs/onboarding-project.md](../../docs/onboarding-project.md).  

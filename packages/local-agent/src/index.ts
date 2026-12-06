@@ -29,16 +29,36 @@ async function main() {
   const outbound = startOutboundLoop(config, gateway, wa);
   wa.start();
 
-  const shutdown = (signal: string) => {
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
     console.log(`[local-agent] shutting down (${signal})`);
     heartbeat.stop();
     outbound.stop();
-    server.close();
+    try {
+      await wa.stop();
+    } catch (e) {
+      console.warn(
+        "[local-agent] wa.stop warning",
+        e instanceof Error ? e.message : e,
+      );
+    }
+    await new Promise<void>((resolve) => {
+      server.close(() => resolve());
+      setTimeout(resolve, 2000);
+    });
     process.exit(0);
   };
 
-  process.on("SIGINT", () => shutdown("SIGINT"));
-  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => {
+    void shutdown("SIGINT");
+  });
+  process.on("SIGTERM", () => {
+    void shutdown("SIGTERM");
+  });
 }
 
 main().catch((e) => {

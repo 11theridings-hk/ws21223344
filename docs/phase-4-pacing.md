@@ -15,6 +15,20 @@ Cloud owns the send gate. Local agent still only **lease → send text → ack**
 | Retries | `MAX_SEND_ATTEMPTS=5` | Exponential backoff; then `dead` |
 | Depth slowdown | `QUEUE_DEPTH_SLOWDOWN_*` | Deeper queue → slightly longer gate |
 
+## Retry & dead-letter (implementation)
+
+Matches `packages/cloud-gateway/src/repos/jobs.ts` + `pacing.ts`:
+
+1. **Lease** selects one eligible job (`queued` and due, or **expired** `leased`) with `FOR UPDATE SKIP LOCKED`, sets `status=leased`, increments **`attempts`**, sets `leased_until`.
+2. Agent sends WhatsApp text, then **ack**:
+   - `sent` → `status=sent`, clear lease; update global jitter gate (`next_eligible_at`).
+   - `failed` → if `attempts >= MAX_SEND_ATTEMPTS` → **`status=dead`** (dead-letter, no further lease); else **`status=queued`** with `available_at = now + retryBackoffSeconds(attempts)` and a short fail jitter gate.
+3. **Backoff**: `min(300, max(5, 2^attempts * 5))` seconds (`retryBackoffSeconds`).
+4. **Crash safety**: if the agent dies mid-lease, row stays `leased` until `leased_until`; afterwards it is selectable again (another attempt).
+5. Metrics: `GET /v1/admin/metrics` → `depth.queued|leased|sent|dead|failed` plus pacing intervals.
+
+There is no separate DLQ table — **`dead` is the dead-letter status** on `outbound_jobs`. Ops should alert on rising `depth.dead` (email/Resend still later).
+
 ## Demo pacing locally
 
 ```bash

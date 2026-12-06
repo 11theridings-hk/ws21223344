@@ -41,6 +41,20 @@ docker compose up --build
 curl -s http://localhost:8080/v1/health
 ```
 
+### Home PC stack (ELTON / Windows, Railway gateway already live)
+
+```powershell
+copy .env.example .env   # set WA_GATEWAY_BASE_URL + WA_AGENT_TOKEN
+copy packages\demo-project\env\demo-a.env.example packages\demo-project\env\demo-a.env
+copy packages\demo-project\env\demo-b.env.example packages\demo-project\env\demo-b.env
+npm install
+.\scripts\start-local-stack.ps1 -StartNgrok
+.\scripts\health-local-stack.ps1
+.\scripts\stop-local-stack.ps1
+```
+
+Starts **local-agent + demo-a + demo-b + dual-demo path proxy** (ngrok optional). Session files stay in `packages/local-agent/.wwebjs_auth` across restart. Chinese ops checklist: [docs/ops-checklist-zh.md](docs/ops-checklist-zh.md). Full English ops: [docs/ops-local.md](docs/ops-local.md).
+
 ## Docs
 
 See [docs/plan.md](docs/plan.md) for the development plan (source of truth in-repo).

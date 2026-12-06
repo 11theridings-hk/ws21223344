@@ -1,0 +1,71 @@
+# 本機堆疊操作清單（ELTON / Windows）
+
+完整英文說明見 [ops-local.md](./ops-local.md)。雲端 Gateway 在 Railway；本機跑 local-agent、demo-a、demo-b、path proxy、ngrok。
+
+## 開機後啟動
+
+1. 打開 PowerShell，進入倉庫：`cd C:\Users\Janice\ws21223344`
+2. 確認有本機密鑰檔（不要提交 Git）：
+   - 根目錄 `.env`（從 `.env.example` 複製）— `WA_GATEWAY_BASE_URL`、`WA_AGENT_TOKEN`
+   - `packages\demo-project\env\demo-a.env`、`demo-b.env`（專案 token / webhook secret / 白名單電話）
+3. 啟動：
+
+```powershell
+.\scripts\start-local-stack.ps1 -StartNgrok
+.\scripts\health-local-stack.ps1
+```
+
+4. 預期：
+   - 本機 `http://127.0.0.1:8787/health` → `ready=true`
+   - Railway `/v1/health` → `agent.connected=true`
+5. 若 ngrok 網域變了，更新雲端兩個專案的 webhook：
+   - demo-a：`https://<ngrok>/inbound`
+   - demo-b：`https://<ngrok>/b/inbound`
+
+## 日常檢查
+
+| 項目 | 做法 |
+|------|------|
+| Agent 是否在線 | `.\scripts\health-local-stack.ps1` 或開 Railway health |
+| 掃碼配對（僅失聯時） | `http://127.0.0.1:8787/pair?token=<token>` |
+| 日誌 | `logs\local-agent.out.log`、`demo-a.out.log` 等 |
+| 佇列 / 死信 | Admin `GET /v1/admin/metrics` 看 `depth.dead`、`queued` |
+
+## 停止
+
+```powershell
+.\scripts\stop-local-stack.ps1
+```
+
+WhatsApp 登入狀態會保留在 `packages\local-agent\.wwebjs_auth`（不要隨便刪）。
+
+## Agent 掉線時
+
+1. 跑 `health-local-stack.ps1`，看本機 process 是否還在。
+2. 日誌若出現 **EBUSY** / SingletonLock：
+
+```powershell
+.\scripts\stop-local-stack.ps1
+.\scripts\recover-wa-session.ps1
+.\scripts\start-local-stack.ps1
+```
+
+仍不行再加 `-KillChrome`。**不要**刪整個 `.wwebjs_auth`，除非你願意重新掃 QR。
+
+3. 本機 `ready=true` 但雲端 `connected=false`：核對 `.env` 的 Gateway URL 與 `WA_AGENT_TOKEN` 是否與 Railway `AGENT_TOKEN` 一致。
+4. Agent 恢復後，雲端佇列會自動 lease，不必重送 demo。
+
+## 出站失敗 / 死信（雲端已實作）
+
+- 每次 lease 算一次 attempt；ack `failed` 後指數退避重試。
+- 達到 `MAX_SEND_ATTEMPTS`（預設 5）→ 狀態 `dead`，不再發送。
+- 詳見英文 [phase-4-pacing.md](./phase-4-pacing.md)。
+
+## 埠口一覽
+
+| 服務 | 埠 |
+|------|-----|
+| demo-a | 3089 |
+| path proxy（ngrok 指這裡） | 3090 |
+| demo-b | 3091 |
+| local-agent 狀態頁 | 8787 |

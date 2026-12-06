@@ -11,6 +11,9 @@
     "typecheck": "npm run build -w @wa-gateway/contracts && npm run typecheck -w @wa-gateway/contracts && npm run typecheck -w @wa-gateway/cloud-gateway && npm run typecheck -w @wa-gateway/local-agent && npm run typecheck -w @wa-gateway/demo-project",
     "dev:cloud": "npm run dev -w @wa-gateway/cloud-gateway",
     "start:cloud": "npm run start -w @wa-gateway/cloud-gateway",
+    "stack:start": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/start-local-stack.ps1",
+    "stack:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/stop-local-stack.ps1",
+    "stack:health": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/health-local-stack.ps1",
     "lint": "npm run typecheck"
   },
   "engines": {

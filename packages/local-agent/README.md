@@ -26,11 +26,22 @@ See repo `.env.example`:
 ## Run
 
 ```bash
-cp ../../.env.example .env   # or use repo root .env
+cp ../../.env.example .env   # or use repo root .env (also loaded when cwd is this package)
 npm install
 npm run start -w @wa-gateway/local-agent
 ```
 
+Windows full stack (agent + dual demos + path proxy):
+
+```powershell
+.\scripts\start-local-stack.ps1
+.\scripts\health-local-stack.ps1
+```
+
 Open `http://127.0.0.1:8787/pair?token=<WA_PAIR_TOKEN>` to scan QR.
 
-Ops guide: [docs/ops-local.md](../../docs/ops-local.md).
+- **Reconnect:** auto re-init on disconnect; LocalAuth session kept.
+- **EBUSY:** `.\scripts\recover-wa-session.ps1` (see ops guide).
+- **Heartbeat:** cloud `agent.connected` requires heartbeat within 60s.
+
+Ops guide: [docs/ops-local.md](../../docs/ops-local.md) · 中文：[docs/ops-checklist-zh.md](../../docs/ops-checklist-zh.md).

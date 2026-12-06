@@ -43,6 +43,7 @@ export function createStatusServer(config: AgentConfig, wa: WhatsAppRuntime) {
       me: s.me,
       lastInboundAt: s.lastInboundAt,
       lastError: s.lastError,
+      reconnectAttempt: s.reconnectAttempt,
       dryRun: config.dryRun,
     });
   });
@@ -60,6 +61,7 @@ export function createStatusServer(config: AgentConfig, wa: WhatsAppRuntime) {
       qrDataUrl: s.qrDataUrl,
       lastInboundAt: s.lastInboundAt,
       lastError: s.lastError,
+      reconnectAttempt: s.reconnectAttempt,
     });
   });
 

@@ -10,3 +10,9 @@ build/
 coverage/
 .turbo/
 *.tsbuildinfo
+
+# Local secrets / runtime (keep *.env.example)
+packages/demo-project/env/*.env
+!packages/demo-project/env/*.env.example
+logs/local-stack.pids.json
+logs/_launch-*.cmd

@@ -1,56 +1,151 @@
-# Ops — local agent
+# Ops — local agent & home stack (Windows / ELTON)
 
 Aligned with existing WS-BOT habits (session dir, QR pair page, restart), but outbound is **lease-only** via the cloud gateway. No SK11 / no bypass send API.
+
+Cloud gateway stays on **Railway**. This machine runs: `local-agent`, `demo-a`, `demo-b`, `dual-demo-proxy`, and (optional) ngrok.
 
 ## Prerequisites
 
 - Node.js 20+
 - Dedicated experimental WhatsApp number (not production SK11 bot)
 - Cloud gateway reachable (`WA_GATEWAY_BASE_URL`) with matching `WA_AGENT_TOKEN` / `AGENT_TOKEN`
+- Optional: `ngrok` on PATH for public inbound webhooks to demos
 
-## Install
+## Secrets (never commit)
 
-```bash
-cd /path/to/ws21223344
-cp .env.example .env
-# edit: WA_GATEWAY_BASE_URL, WA_AGENT_TOKEN, WA_SESSION_DIR
-npm install
+```powershell
+cd C:\Users\Janice\ws21223344
+copy .env.example .env
+# edit .env — WA_GATEWAY_BASE_URL, WA_AGENT_TOKEN (= Railway AGENT_TOKEN)
+
+copy packages\demo-project\env\demo-a.env.example packages\demo-project\env\demo-a.env
+copy packages\demo-project\env\demo-b.env.example packages\demo-project\env\demo-b.env
+# edit demo-*.env — WA_PROJECT_TOKEN, WA_INBOUND_WEBHOOK_SECRET, WA_ALLOWED_PHONES
 ```
+
+`.env` and `packages/demo-project/env/*.env` are gitignored. Only `*.env.example` is committed.
+
+## Start / stop (Windows)
+
+```powershell
+cd C:\Users\Janice\ws21223344
+.\scripts\start-local-stack.ps1              # agent + demo-a + demo-b + path proxy
+.\scripts\start-local-stack.ps1 -StartNgrok  # also launch ngrok http 3090
+.\scripts\health-local-stack.ps1
+.\scripts\stop-local-stack.ps1
+```
+
+Or double-click / cmd: `scripts\start-local-stack.cmd` / `stop-local-stack.cmd`.
+
+| Process | Default port | Notes |
+|---------|--------------|-------|
+| demo-a | `3089` | Public path `/inbound` via proxy |
+| dual-demo-proxy | `3090` | ngrok targets this |
+| demo-b | `3091` | Public path `/b/inbound` (proxy strips `/b`) |
+| local-agent status | `8787` | `/health`, `/pair?token=…` |
+
+PIDs: `logs/local-stack.pids.json`. Logs: `logs/*.out.log`.
+
+### After reboot
+
+1. Ensure `.env` + `demo-a.env` / `demo-b.env` still exist (secrets are local-only).
+2. `.\scripts\start-local-stack.ps1 -StartNgrok` (or start ngrok yourself: `ngrok http 3090`).
+3. `.\scripts\health-local-stack.ps1` — expect local-agent `ready=true`, cloud `agent.connected=true`.
+4. If the ngrok hostname changed, update each project's `inboundWebhookUrl` on Railway (`…/inbound` and `…/b/inbound`). Admin API cannot PATCH webhook URL/secret today — recreate project or update DB if needed.
+5. Session under `packages/local-agent/.wwebjs_auth` is reused — **no QR** unless wiped or auth_failure.
 
 ## First pairing
 
-```bash
+```powershell
 npm run start -w @wa-gateway/local-agent
+# or use start-local-stack.ps1
 ```
 
 1. Open `http://127.0.0.1:8787/pair?token=<WA_PAIR_TOKEN>` (defaults to `WA_AGENT_TOKEN`)
 2. Phone: WhatsApp → Linked devices → Link a device → scan QR
-3. Terminal shows `[wa] ready`; session files land in `WA_SESSION_DIR` (backup this folder)
+3. Terminal / log shows `[wa] ready`; session files land in `WA_SESSION_DIR` (**backup this folder**)
 
-Health: `curl -s http://127.0.0.1:8787/health`
+Health: `curl http://127.0.0.1:8787/health` or `.\scripts\health-local-stack.ps1`
 
 ## What runs continuously
 
 | Loop | Behavior |
 |------|----------|
-| Heartbeat | `POST /v1/agent/heartbeat` with session/QR status |
-| Inbound | WhatsApp `message` → `POST /v1/agent/inbound` (text + media stub/whitelist) |
+| Heartbeat | `POST /v1/agent/heartbeat` every `WA_HEARTBEAT_INTERVAL_MS` (default 15s) with session/QR status |
+| Inbound | WhatsApp `message` / `message_create` → `POST /v1/agent/inbound` |
 | Outbound | Poll lease → `sendMessage` text → ack `sent`/`failed` |
+| Reconnect | On disconnect / init failure, exponential backoff re-init (**LocalAuth files kept**) |
 
 There is **no** local `POST /api/send`. All outbound must be enqueued on the cloud gateway.
+
+Cloud marks the agent connected when a heartbeat arrived within **60s** (`GET /v1/health` → `agent.connected`).
+
+## Heartbeat / health checks
+
+| Check | URL | Expect |
+|-------|-----|--------|
+| Local agent | `http://127.0.0.1:8787/health` | `ready=true`, `sessionStatus=connected` |
+| Cloud | `$WA_GATEWAY_BASE_URL/v1/health` | `ok=true`, `agent.connected=true` |
+| Demo A/B | `:3089/health`, `:3091/health` | `ok=true` |
+| Path proxy | `:3090/health`, `:3090/b/health` | same as demos |
+| Queue | `GET /v1/admin/metrics` (admin bearer) | `depth.queued` / `dead` / pacing |
+
+### If the agent drops (`agent.connected=false`)
+
+1. `.\scripts\health-local-stack.ps1` — is local-agent process up?
+2. Read `logs/local-agent.err.log` / `.out.log`.
+3. If `EBUSY` / profile lock → [EBUSY recovery](#ebusy--chrome-profile-lock) below.
+4. If `sessionStatus=qr` → open `/pair` and re-scan (session lost or logged out on phone).
+5. If local `ready=true` but cloud `connected=false` → check `WA_GATEWAY_BASE_URL` / `WA_AGENT_TOKEN` match Railway; watch `[heartbeat] failed` in logs.
+6. Outbound jobs stay in Postgres (`queued` / lease expiry) — **no need to re-send from demos** after agent returns; lease loop resumes.
+
+## Session keep across restart
+
+- Auth strategy: `LocalAuth` → files under `WA_SESSION_DIR` (stack default: `packages/local-agent/.wwebjs_auth`).
+- Graceful stop (`stop-local-stack.ps1` / Ctrl+C) calls `client.destroy()` and **keeps** session files.
+- Auto-reconnect after WhatsApp `disconnected` re-uses the same folder (no QR when session still valid).
+- **Do not** delete `.wwebjs_auth` unless you intend to re-pair.
+
+## EBUSY / Chrome profile lock
+
+Symptom: init fails with `EBUSY`, `SingletonLock`, or “profile appears to be in use” — usually a leftover Chromium after Task Manager kill / crash.
+
+```powershell
+.\scripts\stop-local-stack.ps1
+.\scripts\recover-wa-session.ps1            # removes lock files only
+# if still stuck:
+.\scripts\recover-wa-session.ps1 -KillChrome
+.\scripts\start-local-stack.ps1
+```
+
+Only use `-WipeSession` when you accept scanning QR again.
 
 ## Media (inbound)
 
 - Max **5MB**
 - MIME: JPEG/PNG, PDF, DOC, DOCX
-- Oversized / disallowed media is reported in inbound `raw.media` with `accepted: false` (not uploaded as content)
+- Oversized / disallowed media is reported in inbound `raw.media` with `accepted: false`
 
-## Restart / sleep
+## Outbound queue retry / dead-letter (cloud)
 
-- Keep the machine awake (same as WS-BOT iMac checklist)
-- Restart: stop process → `npm run start -w @wa-gateway/local-agent` (LocalAuth restores session when possible)
-- Optional dry-run (no Chromium): `WA_DRY_RUN=1 npm run start -w @wa-gateway/local-agent`
+Owned by cloud-gateway (not local). On ack `failed`:
+
+1. `attempts` already incremented at lease time.
+2. If `attempts < MAX_SEND_ATTEMPTS` (default **5**) → status back to `queued` with exponential backoff (`retryBackoffSeconds`, capped 300s) + short jitter gate.
+3. If `attempts >= MAX_SEND_ATTEMPTS` → status **`dead`** (dead-letter); no further lease.
+4. Expired leases (`leased_until < now()`) become leasable again (crash-safe).
+
+See [phase-4-pacing.md](./phase-4-pacing.md). Inspect: `GET /v1/admin/metrics` → `depth.dead`.
+
+## Dry-run
+
+```powershell
+.\scripts\start-local-stack.ps1 -DryRunAgent
+# or: $env:WA_DRY_RUN=1; npm run start -w @wa-gateway/local-agent
+```
 
 ## launchd sketch (macOS)
 
 Mirror WS-BOT LaunchAgent: `WorkingDirectory` = monorepo root (or package), `ProgramArguments` = `node packages/local-agent/dist/index.js`, `KeepAlive`, logs under `logs/`. Prefer loading env from a file or `EnvironmentVariables` for `WA_*`.
+
+Chinese one-pager: [ops-checklist-zh.md](./ops-checklist-zh.md).
