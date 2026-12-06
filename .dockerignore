@@ -1,0 +1,17 @@
+**/node_modules
+**/dist
+.git
+.env
+.env.*
+!.env.example
+.wwebjs_auth
+.wwebjs_cache
+coverage
+.github
+media
+packages/local-agent/src
+packages/local-agent/README.md
+packages/demo-project/src
+packages/demo-project/README.md
+packages/demo-project/env
+packages/demo-project/scripts

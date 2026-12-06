@@ -1,0 +1,16 @@
+# Fallback if Dockerfile is not selected. Still builds only cloud-gateway (+ contracts lib).
+# Prefer railway.toml → DOCKERFILE. Do not deploy local-agent or demo-project.
+
+[phases.install]
+cmds = [
+  "npm ci --workspace=@wa-gateway/contracts --workspace=@wa-gateway/cloud-gateway --include-workspace-root",
+]
+
+[phases.build]
+cmds = [
+  "npm run build -w @wa-gateway/contracts",
+  "npm run build -w @wa-gateway/cloud-gateway",
+]
+
+[start]
+cmd = "npm run start -w @wa-gateway/cloud-gateway"

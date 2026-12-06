@@ -54,3 +54,8 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 - 雲端全域串行 lease、jitter 2–8s、最小回覆延遲、專案／全域限速、優先級、指數退避死信
 - Metrics：`GET /v1/admin/metrics`；說明：[phase-4-pacing.md](./phase-4-pacing.md)
 - 本機仍僅 lease→send→ack（無旁路）
+
+## Deploy note
+
+- Cloud gateway → Railway（僅 `cloud-gateway` + Postgres；見 [ops-cloud.md](./ops-cloud.md)）
+- Local agent → 家用電腦；`contracts` / `demo-project` 不部署為 Railway service

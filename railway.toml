@@ -1,0 +1,21 @@
+# Single Railway service: cloud-gateway only.
+# Do NOT create separate services for contracts / local-agent / demo-project.
+# Root Directory for this service: repository root (not packages/*).
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "packages/cloud-gateway/Dockerfile"
+watchPatterns = [
+  "package.json",
+  "package-lock.json",
+  "tsconfig.base.json",
+  "packages/contracts/**",
+  "packages/cloud-gateway/**",
+]
+
+[deploy]
+healthcheckPath = "/v1/health"
+healthcheckTimeout = 30
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5
+# startCommand comes from Dockerfile CMD
