@@ -12,10 +12,18 @@ export function createApp(config: AppConfig) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  // Dynamic JSON must not 304 via weak ETags — browsers then get an empty body.
+  app.set("etag", false);
   app.use(express.json({ limit: "1mb" }));
 
   app.use(createAdminUiRouter());
   app.use(createHealthRouter(config));
+  app.use((req, res, next) => {
+    if (req.path.startsWith("/v1/")) {
+      res.setHeader("Cache-Control", "no-store");
+    }
+    next();
+  });
   app.use(createAdminRouter(config));
   app.use(createRoutingRouter(config));
   app.use(createMessagesRouter(config));

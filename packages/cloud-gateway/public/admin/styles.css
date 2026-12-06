@@ -19,6 +19,12 @@
   box-sizing: border-box;
 }
 
+/* Author display rules must not override the HTML hidden attribute. */
+[hidden],
+.is-hidden {
+  display: none !important;
+}
+
 html,
 body {
   margin: 0;

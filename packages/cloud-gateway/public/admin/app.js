@@ -12,13 +12,16 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 async function api(path, options = {}) {
+  const { headers: optionHeaders, cache, ...rest } = options;
   const res = await fetch(path, {
     credentials: "include",
+    // Admin JSON must not reuse Express ETag 304s (empty body → null parse).
+    cache: cache ?? "no-store",
     headers: {
       "content-type": "application/json",
-      ...(options.headers || {}),
+      ...(optionHeaders || {}),
     },
-    ...options,
+    ...rest,
   });
   let body = null;
   const text = await res.text();
@@ -33,24 +36,43 @@ async function api(path, options = {}) {
     err.body = body;
     throw err;
   }
+  // 304 / empty success bodies still count as ok for fetch; treat as soft miss.
+  if (body == null) {
+    const err = new Error(`Empty response for ${path} (HTTP ${res.status})`);
+    err.status = res.status;
+    err.body = null;
+    throw err;
+  }
   return body;
 }
 
 function showLogin(errorText = "") {
-  $("#login-view").hidden = false;
-  $("#app-view").hidden = true;
+  const login = $("#login-view");
+  const app = $("#app-view");
+  login.hidden = false;
+  app.hidden = true;
+  login.classList.remove("is-hidden");
+  app.classList.add("is-hidden");
   const err = $("#login-error");
   if (errorText) {
     err.hidden = false;
     err.textContent = errorText;
   } else {
     err.hidden = true;
+    err.textContent = "";
   }
 }
 
 function showApp() {
-  $("#login-view").hidden = true;
-  $("#app-view").hidden = false;
+  const login = $("#login-view");
+  const app = $("#app-view");
+  login.hidden = true;
+  app.hidden = false;
+  login.classList.add("is-hidden");
+  app.classList.remove("is-hidden");
+  const err = $("#login-error");
+  err.hidden = true;
+  err.textContent = "";
 }
 
 function setTab(name) {
@@ -488,6 +510,25 @@ function openRoutingDialog(projectId) {
   $("#routing-dialog").showModal();
 }
 
+async function enterConsole() {
+  state.authenticated = true;
+  showApp();
+  try {
+    await refreshAll();
+  } catch (err) {
+    // Auth already succeeded — keep the console visible and surface load errors.
+    console.error("[admin] refresh failed", err);
+    const grid = $("#overview-grid");
+    if (grid && !grid.dataset.loadError) {
+      grid.dataset.loadError = "1";
+      grid.insertAdjacentHTML(
+        "afterbegin",
+        `<article class="stat"><p class="label">Load error</p><p class="value">!</p><p class="meta">${escapeHtml(err.message || "refresh failed")}</p></article>`,
+      );
+    }
+  }
+}
+
 async function boot() {
   try {
     const session = await api("/v1/admin/session");
@@ -495,9 +536,7 @@ async function boot() {
       showLogin();
       return;
     }
-    state.authenticated = true;
-    showApp();
-    await refreshAll();
+    await enterConsole();
   } catch (err) {
     showLogin(err.message || "Unable to check session");
   }
@@ -506,16 +545,25 @@ async function boot() {
 $("#login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const apiKey = $("#api-key").value.trim();
+  const submitBtn = e.submitter || $("#login-form button[type='submit']");
+  if (submitBtn) submitBtn.disabled = true;
   try {
-    await api("/v1/admin/session", {
+    const session = await api("/v1/admin/session", {
       method: "POST",
       body: JSON.stringify({ apiKey }),
     });
-    state.authenticated = true;
-    showApp();
-    await refreshAll();
+    if (!session.authenticated) {
+      showLogin("Login failed");
+      return;
+    }
+    await enterConsole();
   } catch (err) {
-    showLogin(err.message || "Login failed");
+    // Only revert to the login card when the session POST itself failed.
+    if (!state.authenticated) {
+      showLogin(err.message || "Login failed");
+    }
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
