@@ -41,6 +41,11 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `GET` | `/v1/admin/routing` | All project routing + merged map + `stickyBindings` / `phoneEligibility` |
 | `PUT` | `/v1/admin/routing/:projectId` | Admin write routing (group exclusivity: **409** `routing_conflict`; phones may overlap) |
 | `GET` | `/v1/admin/usage?days=14` | Inbound/outbound counts + bytes by day/project |
+| `GET` | `/v1/admin/billing?yearMonth=YYYY-MM` | Per-project billing config + current-period usage/cost preview (Asia/Hong_Kong calendar month) |
+| `GET` | `/v1/admin/projects/:id/billing?yearMonth=YYYY-MM` | One project billing statement preview |
+| `PUT` | `/v1/admin/projects/:id/billing` | Upsert per-project pricing/quotas/meters (`enabled`, `monthlyFee`, `includedMessages`, `includedBytes`, `overagePerMessage`, `overagePerMb`, `meterMessages`, `meterBytes`, `currency`) |
+| `GET` | `/v1/admin/projects/:id/billing/statement.pdf?yearMonth=YYYY-MM&locale=zh-HK\|en` | Downloadable A4 monthly statement PDF |
+| `GET` | `/v1/admin/billing/statement.pdf?yearMonth=YYYY-MM&locale=zh-HK\|en` | All-projects summary PDF (+ per-project detail pages) |
 | `GET` | `/v1/admin/metrics` | Queue depth, inter-send intervals, effective pacing |
 | `POST` | `/v1/admin/pacing/reset-gate` | Set global `nextEligibleAt` to now (unblock lease after WA recovery) |
 | `POST` | `/v1/admin/queue/requeue-dead` | `{ destination?, limit? }` — dead → queued, attempts=0; also clears pacing gate |

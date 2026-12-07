@@ -37,6 +37,17 @@ import {
   stickyMapFromList,
 } from "../repos/sticky.js";
 import { getUsageSummary } from "../repos/usage.js";
+import {
+  buildAllStatements,
+  buildProjectStatement,
+  upsertBillingConfig,
+} from "../repos/billing.js";
+import {
+  renderAllProjectsStatementPdf,
+  renderProjectStatementPdf,
+  statementFilename,
+  type StatementLocale,
+} from "../statement-pdf.js";
 import { checkDatabase } from "../db.js";
 import {
   applyAlertPatch,
@@ -402,6 +413,172 @@ export function createAdminRouter(config: AppConfig): Router {
       const pool = requirePool(config.databaseUrl);
       const usage = await getUsageSummary(pool, days);
       res.json({ ok: true, usage });
+    }),
+  );
+
+  const BillingPatchSchema = z
+    .object({
+      enabled: z.boolean().optional(),
+      currency: z
+        .string()
+        .trim()
+        .min(1)
+        .max(8)
+        .regex(/^[A-Za-z]{3,8}$/)
+        .optional(),
+      monthlyFee: z.number().min(0).max(1_000_000).optional(),
+      includedMessages: z.number().int().min(0).max(1_000_000_000).optional(),
+      includedBytes: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+      overagePerMessage: z.number().min(0).max(1_000_000).optional(),
+      overagePerMb: z.number().min(0).max(1_000_000).optional(),
+      meterMessages: z.boolean().optional(),
+      meterBytes: z.boolean().optional(),
+    })
+    .refine((v) => Object.keys(v).length > 0, {
+      message: "at least one billing field required",
+    });
+
+  function parseYearMonth(raw: unknown): string | undefined {
+    if (typeof raw !== "string" || !raw) return undefined;
+    if (!/^\d{4}-\d{2}$/.test(raw)) {
+      throw new HttpError(
+        400,
+        "invalid_query",
+        "yearMonth must be YYYY-MM",
+      );
+    }
+    return raw;
+  }
+
+  function parseStatementLocale(raw: unknown): StatementLocale {
+    if (raw === "en") return "en";
+    return "zh-HK";
+  }
+
+  router.get(
+    "/v1/admin/billing",
+    admin,
+    asyncHandler(async (req, res) => {
+      const yearMonth = parseYearMonth(req.query.yearMonth);
+      const pool = requirePool(config.databaseUrl);
+      const projects = await listProjects(pool);
+      const statements = await buildAllStatements(pool, projects, yearMonth);
+      res.json({
+        ok: true,
+        timezone: statements[0]?.period.timezone ?? "Asia/Hong_Kong",
+        period: statements[0]?.period ?? null,
+        statements,
+        note:
+          "Estimated cost only (no payment gateway). Period = calendar month Asia/Hong_Kong. Usage from usage_daily.",
+      });
+    }),
+  );
+
+  router.get(
+    "/v1/admin/projects/:id/billing",
+    admin,
+    asyncHandler(async (req, res) => {
+      const yearMonth = parseYearMonth(req.query.yearMonth);
+      const pool = requirePool(config.databaseUrl);
+      const project = await getProjectById(pool, String(req.params.id));
+      if (!project) {
+        throw new HttpError(404, "not_found", "Project not found");
+      }
+      const statement = await buildProjectStatement(
+        pool,
+        { id: project.id, name: project.name },
+        yearMonth,
+      );
+      res.json({
+        ok: true,
+        statement,
+        note:
+          "Estimated cost = monthlyFee + message overage + traffic overage when enabled.",
+      });
+    }),
+  );
+
+  router.put(
+    "/v1/admin/projects/:id/billing",
+    admin,
+    asyncHandler(async (req, res) => {
+      const parsed = BillingPatchSchema.safeParse(req.body ?? {});
+      if (!parsed.success) {
+        throw new HttpError(400, "invalid_body", "Invalid billing config", {
+          issues: parsed.error.issues,
+        });
+      }
+      const pool = requirePool(config.databaseUrl);
+      const projectId = String(req.params.id);
+      const project = await getProjectById(pool, projectId);
+      if (!project) {
+        throw new HttpError(404, "not_found", "Project not found");
+      }
+      const configRow = await upsertBillingConfig(pool, projectId, parsed.data);
+      const statement = await buildProjectStatement(pool, {
+        id: project.id,
+        name: project.name,
+      });
+      res.json({
+        ok: true,
+        config: configRow,
+        statement,
+      });
+    }),
+  );
+
+  router.get(
+    "/v1/admin/projects/:id/billing/statement.pdf",
+    admin,
+    asyncHandler(async (req, res) => {
+      const yearMonth = parseYearMonth(req.query.yearMonth);
+      const locale = parseStatementLocale(req.query.locale);
+      const pool = requirePool(config.databaseUrl);
+      const project = await getProjectById(pool, String(req.params.id));
+      if (!project) {
+        throw new HttpError(404, "not_found", "Project not found");
+      }
+      const statement = await buildProjectStatement(
+        pool,
+        { id: project.id, name: project.name },
+        yearMonth,
+      );
+      const pdf = await renderProjectStatementPdf(statement, locale);
+      const filename = statementFilename(
+        project.id,
+        statement.period.yearMonth,
+        locale,
+      );
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${filename}"`,
+      );
+      res.send(pdf);
+    }),
+  );
+
+  router.get(
+    "/v1/admin/billing/statement.pdf",
+    admin,
+    asyncHandler(async (req, res) => {
+      const yearMonth = parseYearMonth(req.query.yearMonth);
+      const locale = parseStatementLocale(req.query.locale);
+      const pool = requirePool(config.databaseUrl);
+      const projects = await listProjects(pool);
+      const statements = await buildAllStatements(pool, projects, yearMonth);
+      const pdf = await renderAllProjectsStatementPdf(statements, locale);
+      const ym =
+        statements[0]?.period.yearMonth ??
+        yearMonth ??
+        new Date().toISOString().slice(0, 7);
+      const filename = statementFilename("all", ym, locale);
+      res.setHeader("Content-Type", "application/pdf");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${filename}"`,
+      );
+      res.send(pdf);
     }),
   );
 

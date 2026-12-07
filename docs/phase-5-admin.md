@@ -41,7 +41,7 @@ Session helpers:
 - **Overview** — agent online/offline, DB, queue depth, pacing intervals
 - **Projects** — create / edit webhook / pause / revoke / delete (revoked only) / rotate token & webhook secret (shown once)
 - **Routing** — phones + group JIDs per project; **groups** stay exclusive (**409** `routing_conflict` on overlap). **Phones** may be multi-listed; multi-eligible sticky switch via WhatsApp `轉#CODE` / `轉#列表` (see [project-switch.md](./project-switch.md)); UI shows sticky bindings + multi markers
-- **Usage** — inbound/outbound counts + **bytes** (`usage_daily`; inbound media `sizeBytes`, outbound UTF-8 text length for MVP)
+- **Usage** — inbound/outbound counts + **bytes** (`usage_daily`; inbound media `sizeBytes`, outbound UTF-8 text length for MVP). **Billing** subsection: per-project monthly fee / quotas / overage rates, current Asia/Hong_Kong month cost preview, download statement PDF (project or all).
 - **Settings** — editable **pacing** (Postgres persist + immediate apply), **Resend alerts**, env-safe readout
 
 ## Human-like pacing (where it lives)
@@ -89,7 +89,18 @@ Optional Railway note: no `RESEND_API_KEY` env required — key lives in admin D
 | `GET` | `/v1/admin/routing` |
 | `PUT` | `/v1/admin/routing/:projectId` |
 | `GET` | `/v1/admin/usage?days=14` |
+| `GET` | `/v1/admin/billing?yearMonth=YYYY-MM` |
+| `GET` / `PUT` | `/v1/admin/projects/:id/billing` |
+| `GET` | `/v1/admin/projects/:id/billing/statement.pdf` |
+| `GET` | `/v1/admin/billing/statement.pdf` |
 | `GET` | `/v1/admin/settings` |
+
+### Billing meter (no payment gateway)
+
+- Period = **Asia/Hong_Kong** calendar month (`usage_daily` day keys also use HK dates).
+- Defaults: billing **disabled**, quotas/prices `0` until configured.
+- Estimated total when enabled: `monthlyFee + messageOverage + trafficOverage` (traffic overage in MiB = bytes ÷ 1 048 576).
+- Admin UI: **Usage** tab → Billing cards, or Projects → **計費 / Billing**. PDF buttons use the selected month + current UI locale.
 
 ## Railway redeploy
 
