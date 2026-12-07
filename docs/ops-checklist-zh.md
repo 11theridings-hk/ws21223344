@@ -40,6 +40,7 @@
 | 日誌 | `logs\local-agent.out.log`、`demo-a.out.log` 等 |
 | 佇列 / 死信 | 控制台 Overview，或 `GET /v1/admin/metrics` 看 `depth.dead`、`queued` |
 | 用量 | 控制台 Usage，或 `GET /v1/admin/usage?days=14` |
+| 計費／月結 PDF | 控制台 Usage → 計費區塊（設月費／額度／超額；下載本月或所選月份 PDF），或 `GET /v1/admin/billing` / `…/statement.pdf` |
 
 ## 停止
 

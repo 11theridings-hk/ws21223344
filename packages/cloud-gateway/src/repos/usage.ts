@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { hkDateString } from "./billing.js";
 
 export type UsageDirection = "inbound" | "outbound";
 
@@ -8,7 +9,8 @@ export async function bumpUsage(
   direction: UsageDirection,
   opts: { bytes?: number; at?: Date } = {},
 ): Promise<void> {
-  const day = (opts.at ?? new Date()).toISOString().slice(0, 10);
+  // Day keys align with billing periods (Asia/Hong_Kong calendar dates).
+  const day = hkDateString(opts.at ?? new Date());
   const bytes = Math.max(0, Math.floor(opts.bytes ?? 0));
   if (direction === "inbound") {
     await pool.query(

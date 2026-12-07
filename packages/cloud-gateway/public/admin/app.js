@@ -11,9 +11,11 @@ const state = {
   projects: [],
   routing: null,
   usage: null,
+  billing: null,
   settings: null,
   metrics: null,
   editingProjectId: null,
+  editingBillingProjectId: null,
 };
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -133,12 +135,68 @@ function emptyRow(colspan, message) {
   return `<tr><td colspan="${colspan}" class="meta">${escapeHtml(message)}</td></tr>`;
 }
 
+function currentBillingMonthValue() {
+  const input = $("#billing-month");
+  if (input?.value) return input.value;
+  // Approximate Asia/Hong_Kong YYYY-MM for the month picker default.
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Hong_Kong",
+    year: "numeric",
+    month: "2-digit",
+  }).formatToParts(new Date());
+  const y = parts.find((p) => p.type === "year")?.value;
+  const m = parts.find((p) => p.type === "month")?.value;
+  return `${y}-${m}`;
+}
+
+function ensureBillingMonthDefault() {
+  const input = $("#billing-month");
+  if (input && !input.value) {
+    input.value = currentBillingMonthValue();
+  }
+}
+
+function money(amount, currency = "HKD") {
+  const n = Number(amount) || 0;
+  return `${currency} ${n.toFixed(2)}`;
+}
+
+async function downloadPdf(path, fallbackName) {
+  const res = await fetch(path, {
+    credentials: "include",
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let message = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      message = body?.message || body?.error || message;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(message);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get("content-disposition") || "";
+  const match = /filename="([^"]+)"/i.exec(cd);
+  const name = match?.[1] || fallbackName;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 function rerenderDynamic() {
   if (!state.authenticated) return;
   if (state.settings || state.metrics) renderOverview();
   renderProjects();
   renderRouting();
   renderUsage();
+  renderBilling();
   renderSettings();
 }
 
@@ -155,23 +213,39 @@ function switchLocale(next) {
   rerenderDynamic();
 }
 
+async function refreshBilling() {
+  ensureBillingMonthDefault();
+  const ym = currentBillingMonthValue();
+  const billing = await api(
+    `/v1/admin/billing?yearMonth=${encodeURIComponent(ym)}`,
+  );
+  state.billing = billing;
+  renderBilling();
+}
+
 async function refreshAll() {
-  const [projects, routing, usage, settings, metrics] = await Promise.all([
-    api("/v1/admin/projects"),
-    api("/v1/admin/routing"),
-    api(`/v1/admin/usage?days=${$("#usage-days").value || 14}`),
-    api("/v1/admin/settings"),
-    api("/v1/admin/metrics"),
-  ]);
+  ensureBillingMonthDefault();
+  const ym = currentBillingMonthValue();
+  const [projects, routing, usage, billing, settings, metrics] =
+    await Promise.all([
+      api("/v1/admin/projects"),
+      api("/v1/admin/routing"),
+      api(`/v1/admin/usage?days=${$("#usage-days").value || 14}`),
+      api(`/v1/admin/billing?yearMonth=${encodeURIComponent(ym)}`),
+      api("/v1/admin/settings"),
+      api("/v1/admin/metrics"),
+    ]);
   state.projects = projects.projects || [];
   state.routing = routing;
   state.usage = usage.usage;
+  state.billing = billing;
   state.settings = settings.settings;
   state.metrics = metrics.metrics;
   renderOverview();
   renderProjects();
   renderRouting();
   renderUsage();
+  renderBilling();
   renderSettings();
 }
 
@@ -253,6 +327,7 @@ function renderProjects() {
         <td>${p.rateLimitPerMinute ?? "—"}</td>
         <td class="actions">
           <button type="button" class="btn tiny ghost" data-act="edit">${escapeHtml(t("act.edit"))}</button>
+          <button type="button" class="btn tiny ghost" data-act="billing">${escapeHtml(t("act.billing"))}</button>
           <button type="button" class="btn tiny ghost" data-act="route">${escapeHtml(t("act.route"))}</button>
           <button type="button" class="btn tiny ghost" data-act="rotate-token">${escapeHtml(t("act.rotateToken"))}</button>
           <button type="button" class="btn tiny ghost" data-act="rotate-secret">${escapeHtml(t("act.rotateSecret"))}</button>
@@ -450,6 +525,99 @@ function renderUsage() {
         )
         .join("")
     : emptyRow(6, t("usage.emptyDays"));
+}
+
+function renderBilling() {
+  const root = $("#billing-summary");
+  if (!root) return;
+  const statements = state.billing?.statements || [];
+  const period = state.billing?.period;
+  if (!statements.length) {
+    root.innerHTML = `<p class="meta">${escapeHtml(t("billing.empty"))}</p>`;
+    return;
+  }
+  const periodLine = period
+    ? `<p class="meta">${escapeHtml(
+        t("billing.period", {
+          from: period.from,
+          to: period.to,
+          tz: period.timezone,
+        }),
+      )}</p>`
+    : "";
+  root.innerHTML =
+    periodLine +
+    statements
+      .map((s) => {
+        const cfg = s.config || {};
+        const usage = s.usage || {};
+        const cost = s.cost || {};
+        const status = cost.billed
+          ? t("billing.statusOn")
+          : t("billing.statusOff");
+        return `<article class="billing-card" data-project-id="${escapeHtml(s.projectId)}">
+          <header>
+            <h4>${escapeHtml(s.projectName)} <code>${escapeHtml(s.projectId)}</code>
+              <span class="status ${cost.billed ? "active" : "paused"}">${escapeHtml(status)}</span>
+            </h4>
+            <div class="actions">
+              <button type="button" class="btn tiny ghost" data-billing-act="edit">${escapeHtml(t("billing.edit"))}</button>
+              <button type="button" class="btn tiny ghost" data-billing-act="pdf">${escapeHtml(t("billing.pdf"))}</button>
+            </div>
+          </header>
+          <div class="billing-meta">
+            <div><strong>${escapeHtml(t("billing.monthlyFee"))}</strong> ${escapeHtml(money(cfg.monthlyFee, cfg.currency))}</div>
+            <div>${escapeHtml(t("billing.usageMsgs", { n: usage.messages ?? 0 }))}</div>
+            <div>${escapeHtml(t("billing.usageBytes", { bytes: fmtBytes(usage.bytes ?? 0) }))}</div>
+            <div>${escapeHtml(
+              t("billing.overage", {
+                msgs: cost.messageOverageUnits ?? 0,
+                mb: Number(cost.byteOverageMb || 0).toFixed(3),
+              }),
+            )}</div>
+            <div><strong>${escapeHtml(
+              t("billing.due", {
+                amount: money(cost.estimatedTotal, cost.currency || cfg.currency),
+              }),
+            )}</strong></div>
+          </div>
+        </article>`;
+      })
+      .join("");
+}
+
+function openBillingDialog(projectId) {
+  const statement = (state.billing?.statements || []).find(
+    (s) => s.projectId === projectId,
+  );
+  const cfg = statement?.config || {
+    enabled: false,
+    currency: "HKD",
+    monthlyFee: 0,
+    includedMessages: 0,
+    includedBytes: 0,
+    overagePerMessage: 0,
+    overagePerMb: 0,
+    meterMessages: false,
+    meterBytes: false,
+  };
+  state.editingBillingProjectId = projectId;
+  const form = $("#billing-form");
+  $("#billing-project-id").textContent = projectId;
+  form.enabled.checked = Boolean(cfg.enabled);
+  form.currency.value = cfg.currency || "HKD";
+  form.monthlyFee.value = cfg.monthlyFee ?? 0;
+  form.meterMessages.checked = Boolean(cfg.meterMessages);
+  form.includedMessages.value = cfg.includedMessages ?? 0;
+  form.overagePerMessage.value = cfg.overagePerMessage ?? 0;
+  form.meterBytes.checked = Boolean(cfg.meterBytes);
+  form.includedBytes.value = cfg.includedBytes ?? 0;
+  form.overagePerMb.value = cfg.overagePerMb ?? 0;
+  const err = $("#billing-error");
+  err.hidden = true;
+  err.textContent = "";
+  applyStaticI18n($("#billing-dialog"));
+  $("#billing-dialog").showModal();
 }
 
 function renderSettings() {
@@ -827,6 +995,11 @@ $("#projects-table").addEventListener("click", async (e) => {
       openProjectDialog(project);
       return;
     }
+    if (act === "billing") {
+      setTab("usage");
+      openBillingDialog(id);
+      return;
+    }
     if (act === "route") {
       openRoutingDialog(id);
       setTab("routing");
@@ -894,6 +1067,92 @@ $("#usage-days").addEventListener("change", async () => {
     renderUsage();
   } catch (err) {
     alert(err.message);
+  }
+});
+
+$("#billing-refresh-btn")?.addEventListener("click", async () => {
+  try {
+    await refreshBilling();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$("#billing-month")?.addEventListener("change", async () => {
+  try {
+    await refreshBilling();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$("#billing-pdf-all-btn")?.addEventListener("click", async () => {
+  try {
+    const ym = currentBillingMonthValue();
+    const locale = getLocale() === "en" ? "en" : "zh-HK";
+    await downloadPdf(
+      `/v1/admin/billing/statement.pdf?yearMonth=${encodeURIComponent(ym)}&locale=${encodeURIComponent(locale)}`,
+      `wa-billing-all-${ym}-${locale}.pdf`,
+    );
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$("#billing-summary")?.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-billing-act]");
+  if (!btn) return;
+  const card = btn.closest("[data-project-id]");
+  const id = card?.dataset.projectId;
+  if (!id) return;
+  const act = btn.dataset.billingAct;
+  try {
+    if (act === "edit") {
+      openBillingDialog(id);
+      return;
+    }
+    if (act === "pdf") {
+      const ym = currentBillingMonthValue();
+      const locale = getLocale() === "en" ? "en" : "zh-HK";
+      await downloadPdf(
+        `/v1/admin/projects/${encodeURIComponent(id)}/billing/statement.pdf?yearMonth=${encodeURIComponent(ym)}&locale=${encodeURIComponent(locale)}`,
+        `wa-billing-${id}-${ym}-${locale}.pdf`,
+      );
+    }
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+$("#billing-form")?.addEventListener("submit", async (e) => {
+  const submitter = e.submitter;
+  if (submitter?.value === "cancel") return;
+  e.preventDefault();
+  const form = e.currentTarget;
+  const projectId = state.editingBillingProjectId;
+  if (!projectId) return;
+  const payload = {
+    enabled: form.enabled.checked,
+    currency: form.currency.value.trim() || "HKD",
+    monthlyFee: Number(form.monthlyFee.value || 0),
+    meterMessages: form.meterMessages.checked,
+    includedMessages: Number(form.includedMessages.value || 0),
+    overagePerMessage: Number(form.overagePerMessage.value || 0),
+    meterBytes: form.meterBytes.checked,
+    includedBytes: Number(form.includedBytes.value || 0),
+    overagePerMb: Number(form.overagePerMb.value || 0),
+  };
+  try {
+    await api(`/v1/admin/projects/${encodeURIComponent(projectId)}/billing`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    $("#billing-dialog").close();
+    await refreshBilling();
+  } catch (err) {
+    const box = $("#billing-error");
+    box.hidden = false;
+    box.textContent = err.body?.message || err.message;
   }
 });
 

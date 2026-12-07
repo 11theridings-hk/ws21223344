@@ -154,6 +154,24 @@
               <tbody></tbody>
             </table>
           </div>
+
+          <header class="panel-head row billing-head">
+            <div>
+              <h3 data-i18n="billing.title">計費（本月）</h3>
+              <p data-i18n="billing.lede">
+                每專案可設月費、額度與超額單價。期間為 Asia/Hong_Kong 日曆月；僅預覽金額，不含付款。
+              </p>
+            </div>
+            <div class="billing-controls">
+              <label class="inline-field">
+                <span data-i18n="billing.month">月份</span>
+                <input type="month" id="billing-month" />
+              </label>
+              <button type="button" class="btn ghost" id="billing-refresh-btn" data-i18n="billing.refresh">重新整理</button>
+              <button type="button" class="btn ghost" id="billing-pdf-all-btn" data-i18n="billing.pdfAll">下載全部 PDF</button>
+            </div>
+          </header>
+          <div id="billing-summary" class="billing-summary"></div>
         </section>
 
         <section id="panel-settings" class="panel">
@@ -200,6 +218,54 @@
         <div class="dialog-actions">
           <button type="submit" value="cancel" class="btn ghost" data-i18n="dialog.cancel">取消</button>
           <button type="submit" value="save" class="btn primary" data-i18n="routing.save">儲存路由</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="billing-dialog">
+      <form method="dialog" id="billing-form" class="dialog-form">
+        <h3><span data-i18n="billing.editTitle">計費設定 · </span><span id="billing-project-id"></span></h3>
+        <label class="check-row">
+          <input type="checkbox" name="enabled" />
+          <span data-i18n="billing.enabled">啟用計費</span>
+        </label>
+        <label>
+          <span data-i18n="billing.currency">貨幣</span>
+          <input name="currency" maxlength="8" value="HKD" />
+        </label>
+        <label>
+          <span data-i18n="billing.monthlyFee">月費</span>
+          <input name="monthlyFee" type="number" min="0" step="0.01" value="0" />
+        </label>
+        <label class="check-row">
+          <input type="checkbox" name="meterMessages" />
+          <span data-i18n="billing.meterMessages">計量訊息</span>
+        </label>
+        <label>
+          <span data-i18n="billing.includedMessages">包含訊息額度</span>
+          <input name="includedMessages" type="number" min="0" step="1" value="0" />
+        </label>
+        <label>
+          <span data-i18n="billing.overagePerMessage">超額單價／則</span>
+          <input name="overagePerMessage" type="number" min="0" step="0.0001" value="0" />
+        </label>
+        <label class="check-row">
+          <input type="checkbox" name="meterBytes" />
+          <span data-i18n="billing.meterBytes">計量流量</span>
+        </label>
+        <label>
+          <span data-i18n="billing.includedBytes">包含流量額度（位元組）</span>
+          <input name="includedBytes" type="number" min="0" step="1" value="0" />
+        </label>
+        <label>
+          <span data-i18n="billing.overagePerMb">超額單價／MB</span>
+          <input name="overagePerMb" type="number" min="0" step="0.0001" value="0" />
+        </label>
+        <p class="hint" data-i18n="billing.mbHint">1 MB = 1 048 576 bytes（MiB）。未啟用前估計應付為 0。</p>
+        <p id="billing-error" class="form-error" hidden></p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" class="btn ghost" data-i18n="dialog.cancel">取消</button>
+          <button type="submit" value="save" class="btn primary" data-i18n="dialog.save">儲存</button>
         </div>
       </form>
     </dialog>

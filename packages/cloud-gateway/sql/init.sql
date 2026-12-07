@@ -118,3 +118,19 @@ CREATE TABLE IF NOT EXISTS phone_sticky_bindings (
 
 CREATE INDEX IF NOT EXISTS phone_sticky_bindings_project_idx
   ON phone_sticky_bindings (project_id);
+
+-- Per-project billing meter (pricing + quotas; no payment gateway).
+-- Period = calendar month in Asia/Hong_Kong. Usage sourced from usage_daily.
+CREATE TABLE IF NOT EXISTS project_billing (
+  project_id TEXT PRIMARY KEY REFERENCES projects (id) ON DELETE CASCADE,
+  enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  currency TEXT NOT NULL DEFAULT 'HKD',
+  monthly_fee NUMERIC(12, 4) NOT NULL DEFAULT 0,
+  included_messages BIGINT NOT NULL DEFAULT 0,
+  included_bytes BIGINT NOT NULL DEFAULT 0,
+  overage_per_message NUMERIC(12, 6) NOT NULL DEFAULT 0,
+  overage_per_mb NUMERIC(12, 6) NOT NULL DEFAULT 0,
+  meter_messages BOOLEAN NOT NULL DEFAULT FALSE,
+  meter_bytes BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
