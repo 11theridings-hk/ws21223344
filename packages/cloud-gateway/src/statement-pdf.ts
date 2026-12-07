@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import PDFDocument from "pdfkit";
 import {
   BYTES_PER_MB,
@@ -5,6 +8,46 @@ import {
 } from "./repos/billing.js";
 
 export type StatementLocale = "zh-HK" | "en";
+
+const FONT_FAMILY = "NotoSansTC";
+const FONT_FILE = "NotoSansTC-Regular.otf";
+
+/** Bundled Noto Sans TC (SubsetOTF) — Traditional Chinese + Latin; no OS font dependency. */
+function statementFontPath(): string {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  // dist/statement-pdf.js → ../assets/fonts ; src via tsx → same relative layout
+  const candidates = [
+    path.join(here, "..", "assets", "fonts", FONT_FILE),
+    path.join(here, "..", "..", "assets", "fonts", FONT_FILE),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error(
+    `Missing bundled CJK font ${FONT_FILE} (looked in: ${candidates.join(", ")})`,
+  );
+}
+
+function registerStatementFonts(doc: PDFKit.PDFDocument): void {
+  doc.registerFont(FONT_FAMILY, statementFontPath());
+}
+
+function fontRegular(
+  doc: PDFKit.PDFDocument,
+  size: number,
+  color = "#333",
+): PDFKit.PDFDocument {
+  return doc.font(FONT_FAMILY).fontSize(size).fillColor(color);
+}
+
+function fontEmphasis(
+  doc: PDFKit.PDFDocument,
+  size: number,
+  color = "#111",
+): PDFKit.PDFDocument {
+  // Single Regular face; emphasis via size/color (keeps package size down).
+  return doc.font(FONT_FAMILY).fontSize(size).fillColor(color);
+}
 
 type Labels = {
   title: string;
@@ -138,9 +181,10 @@ function drawKv(
   y: number,
   labelW = 180,
 ): number {
-  doc.font("Helvetica").fontSize(10).fillColor("#333");
+  fontRegular(doc, 10, "#333");
   doc.text(label, x, y, { width: labelW, continued: false });
-  doc.font("Helvetica-Bold").text(value, x + labelW, y, { width: 320 });
+  fontEmphasis(doc, 10, "#111");
+  doc.text(value, x + labelW, y, { width: 320 });
   return y + 16;
 }
 
@@ -154,7 +198,7 @@ function drawStatementBody(
   const { config, usage, cost, period } = statement;
   let y = startY;
 
-  doc.font("Helvetica-Bold").fontSize(14).fillColor("#111");
+  fontEmphasis(doc, 14);
   doc.text(`${statement.projectName} (${statement.projectId})`, 50, y);
   y += 22;
 
@@ -180,7 +224,7 @@ function drawStatementBody(
   doc.moveTo(50, y).lineTo(545, y).strokeColor("#ccc").stroke();
   y += 12;
 
-  doc.font("Helvetica-Bold").fontSize(11).fillColor("#111");
+  fontEmphasis(doc, 11);
   doc.text(locale === "zh-HK" ? "配額與用量" : "Quotas & usage", 50, y);
   y += 18;
 
@@ -226,7 +270,7 @@ function drawStatementBody(
   doc.moveTo(50, y).lineTo(545, y).strokeColor("#ccc").stroke();
   y += 12;
 
-  doc.font("Helvetica-Bold").fontSize(11).fillColor("#111");
+  fontEmphasis(doc, 11);
   doc.text(locale === "zh-HK" ? "金額明細" : "Line totals", 50, y);
   y += 18;
 
@@ -252,7 +296,7 @@ function drawStatementBody(
     y,
   );
   y += 6;
-  doc.font("Helvetica-Bold").fontSize(12).fillColor("#111");
+  fontEmphasis(doc, 12);
   doc.text(L.estimatedDue, 50, y, { width: 180 });
   doc.text(money(cost.estimatedTotal, cost.currency), 230, y, { width: 280 });
   y += 28;
@@ -268,16 +312,18 @@ export async function renderProjectStatementPdf(
   const doc = new PDFDocument({
     size: "A4",
     margin: 50,
+    autoFirstPage: true,
     info: {
       Title: `${L.title} · ${statement.projectId} · ${statement.period.yearMonth}`,
       Author: "WA Gateway",
     },
   });
+  registerStatementFonts(doc);
   const done = collectPdf(doc);
 
-  doc.font("Helvetica-Bold").fontSize(18).fillColor("#111");
+  fontEmphasis(doc, 18);
   doc.text(L.title, 50, 50);
-  doc.font("Helvetica").fontSize(9).fillColor("#666");
+  fontRegular(doc, 9, "#666");
   doc.text(
     `${L.generated}: ${new Date().toISOString()} · ${L.note}`,
     50,
@@ -298,17 +344,19 @@ export async function renderAllProjectsStatementPdf(
   const doc = new PDFDocument({
     size: "A4",
     margin: 50,
+    autoFirstPage: true,
     info: {
       Title: `${L.summaryTitle} · ${statements[0]?.period.yearMonth ?? ""}`,
       Author: "WA Gateway",
     },
   });
+  registerStatementFonts(doc);
   const done = collectPdf(doc);
 
   const period = statements[0]?.period;
-  doc.font("Helvetica-Bold").fontSize(18).fillColor("#111");
+  fontEmphasis(doc, 18);
   doc.text(L.summaryTitle, 50, 50);
-  doc.font("Helvetica").fontSize(9).fillColor("#666");
+  fontRegular(doc, 9, "#666");
   doc.text(
     `${L.generated}: ${new Date().toISOString()} · ${L.note}`,
     50,
@@ -330,7 +378,7 @@ export async function renderAllProjectsStatementPdf(
       doc.addPage();
       y = 50;
     }
-    doc.font("Helvetica-Bold").fontSize(11).fillColor("#111");
+    fontEmphasis(doc, 11);
     doc.text(`${s.projectName} (${s.projectId})`, 50, y);
     y += 16;
     y = drawKv(
@@ -368,7 +416,7 @@ export async function renderAllProjectsStatementPdf(
     doc.addPage();
     y = 50;
   }
-  doc.font("Helvetica-Bold").fontSize(12).fillColor("#111");
+  fontEmphasis(doc, 12);
   doc.text(
     locale === "zh-HK" ? "合計（已啟用計費專案）" : "Total (billed projects)",
     50,
@@ -376,13 +424,13 @@ export async function renderAllProjectsStatementPdf(
   );
   doc.text(money(grand, currency), 280, y);
   y += 24;
-  doc.font("Helvetica").fontSize(9).fillColor("#666");
+  fontRegular(doc, 9, "#666");
   doc.text(L.note, 50, y, { width: 495 });
 
   // Detailed pages per project
   for (const s of statements) {
     doc.addPage();
-    doc.font("Helvetica-Bold").fontSize(16).fillColor("#111");
+    fontEmphasis(doc, 16);
     doc.text(L.title, 50, 50);
     drawStatementBody(doc, s, locale, 90);
   }
