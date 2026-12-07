@@ -264,7 +264,7 @@ function renderProjects() {
           ${
             p.status !== "revoked"
               ? `<button type="button" class="btn tiny danger" data-act="revoke">${escapeHtml(t("act.revoke"))}</button>`
-              : ""
+              : `<button type="button" class="btn tiny danger" data-act="delete">${escapeHtml(t("act.delete"))}</button>`
           }
         </td>
       </tr>`;
@@ -867,6 +867,12 @@ $("#projects-table").addEventListener("click", async (e) => {
       await api(`/v1/admin/projects/${encodeURIComponent(id)}`, {
         method: "PATCH",
         body: JSON.stringify({ status: "revoked" }),
+      });
+    }
+    if (act === "delete") {
+      if (!confirm(t("confirm.delete", { id }))) return;
+      await api(`/v1/admin/projects/${encodeURIComponent(id)}`, {
+        method: "DELETE",
       });
     }
     await refreshAll();

@@ -13,6 +13,7 @@ import { HttpError } from "../errors.js";
 import { asyncHandler } from "../middleware.js";
 import { requirePool } from "../require-db.js";
 import {
+  deleteRevokedProject,
   getProjectById,
   insertProject,
   listProjects,
@@ -256,6 +257,36 @@ export function createAdminRouter(config: AppConfig): Router {
         throw new HttpError(404, "not_found", "Project not found");
       }
       res.json({ ok: true, project: publicProject(row) });
+    }),
+  );
+
+  router.delete(
+    "/v1/admin/projects/:id",
+    admin,
+    asyncHandler(async (req, res) => {
+      const pool = requirePool(config.databaseUrl);
+      const id = String(req.params.id);
+      const existing = await getProjectById(pool, id);
+      if (!existing) {
+        throw new HttpError(404, "not_found", "Project not found");
+      }
+      if (existing.status !== "revoked") {
+        throw new HttpError(
+          409,
+          "project_not_revoked",
+          "Revoke the project before deleting it",
+          { status: existing.status },
+        );
+      }
+      const row = await deleteRevokedProject(pool, id);
+      if (!row) {
+        throw new HttpError(404, "not_found", "Project not found");
+      }
+      res.json({
+        ok: true,
+        deleted: publicProject(row),
+        note: "Project hard-deleted; routing, sticky bindings, jobs, and usage cascaded.",
+      });
     }),
   );
 

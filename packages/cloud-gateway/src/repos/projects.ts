@@ -141,3 +141,39 @@ export async function rotateWebhookSecret(
   );
   return result.rows[0] ?? null;
 }
+
+/**
+ * Hard-delete a revoked project. Cascades routing / sticky / jobs / usage via FK.
+ * Also clears orphan send_intervals rows (no FK on project_id).
+ * Returns null when the project is missing or not revoked.
+ */
+export async function deleteRevokedProject(
+  pool: Pool,
+  id: string,
+): Promise<ProjectRow | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await client.query<ProjectRow>(
+      `DELETE FROM projects
+       WHERE id = $1 AND status = 'revoked'
+       RETURNING *`,
+      [id],
+    );
+    const row = result.rows[0] ?? null;
+    if (!row) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    await client.query(`DELETE FROM send_intervals WHERE project_id = $1`, [
+      id,
+    ]);
+    await client.query("COMMIT");
+    return row;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}

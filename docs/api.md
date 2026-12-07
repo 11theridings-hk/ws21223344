@@ -35,6 +35,7 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `GET` | `/v1/admin/projects` | List projects |
 | `GET` | `/v1/admin/projects/:id` | Project + routing snapshot |
 | `PATCH` | `/v1/admin/projects/:id` | `status` / `name` / `inboundWebhookUrl` / `rateLimitPerMinute` |
+| `DELETE` | `/v1/admin/projects/:id` | Hard-delete; only when `status=revoked` (**409** otherwise). Cascades routing / sticky / jobs / usage |
 | `POST` | `/v1/admin/projects/:id/rotate-token` | New project token (once) |
 | `POST` | `/v1/admin/projects/:id/rotate-webhook-secret` | New webhook secret (once) |
 | `GET` | `/v1/admin/routing` | All project routing + merged map + `stickyBindings` / `phoneEligibility` |

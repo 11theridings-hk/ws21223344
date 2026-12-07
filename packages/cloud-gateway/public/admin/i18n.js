@@ -26,7 +26,7 @@ const dict = {
     "overview.title": "總覽",
     "overview.lede": "Agent 狀態、佇列深度與近期節奏——與頁面一併重新整理。",
     "projects.title": "專案",
-    "projects.lede": "建立、暫停、撤銷與旋轉密鑰。Token 只會顯示一次。",
+    "projects.lede": "建立、暫停、撤銷、刪除與旋轉密鑰。Token 只會顯示一次。",
     "projects.new": "新增專案",
     "projects.th.id": "ID",
     "projects.th.name": "名稱",
@@ -140,6 +140,7 @@ const dict = {
     "act.pause": "暫停",
     "act.activate": "啟用",
     "act.revoke": "撤銷",
+    "act.delete": "刪除",
     "status.active": "啟用中",
     "status.paused": "已暫停",
     "status.revoked": "已撤銷",
@@ -168,6 +169,8 @@ const dict = {
     "confirm.rotateToken": "確定要為 {id} 旋轉專案 token？",
     "confirm.rotateSecret": "確定要為 {id} 旋轉 webhook 密鑰？",
     "confirm.revoke": "確定撤銷專案 {id}？介面無法復原此操作。",
+    "confirm.delete":
+      "確定永久刪除已撤銷專案 {id}？路由、黏性綁定、佇列與用量紀錄會一併清除，無法復原。",
   },
   en: {
     "doc.title": "WA Gateway · Admin",
@@ -194,7 +197,7 @@ const dict = {
       "Agent health, queue depth, and recent pacing — refreshed with the page.",
     "projects.title": "Projects",
     "projects.lede":
-      "Create, pause, revoke, and rotate secrets. Tokens show once.",
+      "Create, pause, revoke, delete, and rotate secrets. Tokens show once.",
     "projects.new": "New project",
     "projects.th.id": "ID",
     "projects.th.name": "Name",
@@ -308,6 +311,7 @@ const dict = {
     "act.pause": "Pause",
     "act.activate": "Activate",
     "act.revoke": "Revoke",
+    "act.delete": "Delete",
     "status.active": "active",
     "status.paused": "paused",
     "status.revoked": "revoked",
@@ -337,6 +341,8 @@ const dict = {
     "confirm.rotateSecret": "Rotate webhook secret for {id}?",
     "confirm.revoke":
       "Revoke project {id}? This cannot be undone from the UI.",
+    "confirm.delete":
+      "Permanently delete revoked project {id}? Routing, sticky bindings, queue jobs, and usage rows are removed and cannot be recovered.",
   },
 };
 
