@@ -29,12 +29,26 @@ import {
   parseProjectSwitchCommand,
 } from "../project-switch.js";
 
+const KnownGroupSchema = z.object({
+  jid: z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((v) => v.endsWith("@g.us"), {
+      message: "group jid must end with @g.us",
+    }),
+  name: z.string().max(256).optional(),
+});
+
 const HeartbeatSchema = z.object({
   sessionStatus: z
     .enum(["connected", "qr", "disconnected", "starting"])
     .default("connected"),
   qrNeeded: z.boolean().optional(),
   detail: z.string().optional(),
+  /** Optional snapshot of groups the linked WhatsApp account is a member of. */
+  groups: z.array(KnownGroupSchema).max(200).optional(),
+  groupsUpdatedAt: z.string().datetime().optional(),
 });
 
 const InboundSchema = z.object({
@@ -69,6 +83,8 @@ export function createAgentRouter(config: AppConfig): Router {
       recordHeartbeat({
         sessionStatus: parsed.data.sessionStatus,
         qrNeeded: parsed.data.qrNeeded,
+        groups: parsed.data.groups,
+        groupsUpdatedAt: parsed.data.groupsUpdatedAt,
       });
       if (
         parsed.data.qrNeeded ||
@@ -88,7 +104,12 @@ export function createAgentRouter(config: AppConfig): Router {
       }
       res.json({
         ok: true,
-        received: parsed.data,
+        received: {
+          sessionStatus: parsed.data.sessionStatus,
+          qrNeeded: parsed.data.qrNeeded,
+          detail: parsed.data.detail,
+          groupsCount: parsed.data.groups?.length,
+        },
         serverTime: new Date().toISOString(),
       });
     }),

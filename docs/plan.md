@@ -60,7 +60,7 @@ D1 骨架+health+DB · D2 Routing · D3 Messages/lease · D4–5 Local · D6 雙
 - 同 Railway `cloud-gateway` 服務提供 `/admin/` UI（`ADMIN_API_KEY` 登入／session cookie）
 - 專案 CRUD／rotate、路由來源、用量（條數＋位元組）、佇列／心跳
 - 仿人節奏：**Phase 4 雲端佇列執行**；Admin **可寫入**並持久化到 Postgres（覆蓋 env 初值）
-- Resend 告警設定（掉線／QR／死信）；群列表依 §8A 仍為手動貼 JID
+- Resend 告警設定（掉線／QR／死信）；群列表改由 local-agent 心跳回報成員群，Admin 可複製 JID 再貼入路由（邀請連結仍非 JID）
 - 說明：[phase-5-admin.md](./phase-5-admin.md)
 
 ## Deploy note

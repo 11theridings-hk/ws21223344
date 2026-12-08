@@ -8,6 +8,8 @@ export type AgentConfig = {
   statusPort: number;
   pairToken: string;
   heartbeatIntervalMs: number;
+  /** How often to refresh WhatsApp group membership for cloud admin discovery. */
+  groupsRefreshMs: number;
   leasePollIntervalMs: number;
   leaseLimit: number;
   sendGapMs: number;
@@ -44,6 +46,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AgentConfig {
     heartbeatIntervalMs: Math.max(
       5_000,
       Number(env.WA_HEARTBEAT_INTERVAL_MS || "15000"),
+    ),
+    groupsRefreshMs: Math.max(
+      15_000,
+      Number(env.WA_GROUPS_REFRESH_MS || "60000"),
     ),
     leasePollIntervalMs: Math.max(
       500,

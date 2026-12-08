@@ -430,6 +430,56 @@ th {
   word-break: break-all;
 }
 
+.detected-groups {
+  margin-bottom: 1.25rem;
+}
+
+.detected-groups-card {
+  border: 1px solid var(--line);
+  background: rgba(255, 252, 246, 0.85);
+  padding: 1rem 1.1rem;
+}
+
+.detected-groups-card header h3 {
+  margin: 0 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+}
+
+.detected-group-list {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.detected-group-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--line);
+  background: rgba(243, 239, 230, 0.55);
+}
+
+.detected-group-main {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.detected-jid {
+  word-break: break-all;
+  font-size: 0.82rem;
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
 .routing-list {
   display: grid;
   gap: 0.9rem;

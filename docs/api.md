@@ -53,7 +53,8 @@ See [phase-5-admin.md](./phase-5-admin.md).
 | `GET` | `/v1/admin/alerts` | Resend alert settings (API key masked) |
 | `PATCH` | `/v1/admin/alerts` | Update alert settings / Resend key |
 | `POST` | `/v1/admin/alerts/test` | Run alert evaluator once |
-| `GET` | `/v1/admin/settings` | Agent/health + effective pacing + alerts + env-safe config |
+| `GET` | `/v1/admin/settings` | Agent/health (+ `knownGroups` / `groupsUpdatedAt`) + effective pacing + alerts + env-safe config |
+| `GET` | `/v1/admin/agent/groups` | Last groups reported by local-agent heartbeat (`@g.us` membership; invite link ≠ JID) |
 
 Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or direct DB).
 
@@ -70,7 +71,7 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 
 | Method | Path | Notes |
 |--------|------|-------|
-| `POST` | `/v1/agent/heartbeat` | Session status; refreshes health “connected” |
+| `POST` | `/v1/agent/heartbeat` | Session status; refreshes health “connected”. Optional `groups: [{ jid, name? }]` (max 200, `@g.us` only) + `groupsUpdatedAt` — local-agent reports WhatsApp membership for admin discovery |
 | `POST` | `/v1/agent/inbound` | Route by phone whitelist or group JID; DM `轉#CODE` handled here (no webhook forward); else forward webhook + HMAC. Body limit ~8mb for ≤5MB media base64. Accepted media is temp-stored; webhook `raw.media` carries `sizeBytes`/`type`/`url` (or `dataBase64` fallback). |
 | `GET` | `/v1/agent/outbound/lease` | Global serial ≤1 job; may be empty with `skippedReason` (jitter/in_flight/caps) |
 | `POST` | `/v1/agent/outbound/{id}/ack` | `{ "result": "sent" \| "failed" }` — `sent` opens next jitter window |

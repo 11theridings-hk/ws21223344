@@ -347,7 +347,73 @@ function renderProjects() {
     .join("");
 }
 
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // fall through
+  }
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function renderDetectedGroups() {
+  const root = $("#detected-groups");
+  if (!root) return;
+  const agent = state.settings?.agent || {};
+  const groups = Array.isArray(agent.knownGroups) ? agent.knownGroups : [];
+  const offlineNote = agent.connected
+    ? ""
+    : `<p class="meta warn-text">${escapeHtml(t("routing.detectedOffline"))}</p>`;
+  const body = groups.length
+    ? `<p class="meta">${escapeHtml(
+        t("routing.detectedMeta", {
+          count: groups.length,
+          updated: fmtTime(agent.groupsUpdatedAt),
+        }),
+      )}</p>
+      <ul class="detected-group-list">
+        ${groups
+          .map(
+            (g) => `<li>
+              <div class="detected-group-main">
+                <strong>${escapeHtml(g.name || t("overview.na"))}</strong>
+                <code class="detected-jid">${escapeHtml(g.jid)}</code>
+              </div>
+              <button type="button" class="btn tiny ghost" data-copy-jid="${escapeHtml(g.jid)}">${escapeHtml(t("routing.copyJid"))}</button>
+            </li>`,
+          )
+          .join("")}
+      </ul>`
+    : `<p class="meta">${escapeHtml(t("routing.detectedEmpty"))}</p>`;
+
+  root.innerHTML = `<article class="detected-groups-card">
+    <header>
+      <h3>${escapeHtml(t("routing.detectedTitle"))}</h3>
+    </header>
+    <p class="meta">${escapeHtml(t("routing.detectedLede"))}</p>
+    ${offlineNote}
+    ${body}
+  </article>`;
+}
+
 function renderRouting() {
+  renderDetectedGroups();
   const root = $("#routing-list");
   const snaps = state.routing?.snapshots || [];
   const merged = state.routing?.merged;
@@ -1052,6 +1118,19 @@ $("#projects-table").addEventListener("click", async (e) => {
   } catch (err) {
     alert(err.body?.message || err.message);
   }
+});
+
+$("#detected-groups").addEventListener("click", async (e) => {
+  const btn = e.target.closest("button[data-copy-jid]");
+  if (!btn) return;
+  const jid = btn.getAttribute("data-copy-jid") || "";
+  if (!jid) return;
+  const ok = await copyText(jid);
+  const prev = btn.textContent;
+  btn.textContent = ok ? t("routing.copied") : t("routing.copyFailed");
+  setTimeout(() => {
+    btn.textContent = prev;
+  }, 1500);
 });
 
 $("#routing-list").addEventListener("click", (e) => {

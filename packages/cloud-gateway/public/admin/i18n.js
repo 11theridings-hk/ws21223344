@@ -38,6 +38,16 @@ const dict = {
     "routing.title": "路由來源",
     "routing.lede":
       "各專案允許的電話與群組 JID。<strong>群組</strong>仍互斥（重疊儲存 → <code>409 routing_conflict</code>）。<strong>電話</strong>可掛多個啟用中專案（多資格）；單一專案號碼行為不變。多資格號碼用 WhatsApp 傳 <code>轉#代碼</code>（例 <code>轉#SK11</code>）黏著切換，<code>轉#列表</code>查看可用代碼；切換成功後維持至下次 <code>轉#…</code>。",
+    "routing.detectedTitle": "偵測到的群組",
+    "routing.detectedLede":
+      "由已連線的 local-agent 回報（bot 必須已在群內）。邀請連結本身不是 JID；複製 JID 後貼到下方專案路由。",
+    "routing.detectedEmpty":
+      "尚無群組清單。確認 agent 在線且 bot 已加入目標群組；清單約每分鐘隨心跳更新。",
+    "routing.detectedMeta": "{count} 個群組 · 更新於 {updated}",
+    "routing.detectedOffline": "Agent 離線 — 顯示最後一次回報（可能過期）。",
+    "routing.copyJid": "複製 JID",
+    "routing.copied": "已複製",
+    "routing.copyFailed": "無法複製，請手動選取",
     "routing.sticky": "黏著綁定（多資格電話）",
     "routing.stickyEmpty": "尚無黏著綁定。",
     "routing.stickyMeta": "{count} 個黏著號碼",
@@ -239,6 +249,16 @@ const dict = {
     "routing.title": "Routing sources",
     "routing.lede":
       "Allowed phones and group JIDs per project. <strong>Groups</strong> stay exclusive (overlap save → <code>409 routing_conflict</code>). <strong>Phones</strong> may sit on multiple active whitelists (multi-eligible); single-project phones behave as before. Multi-eligible numbers sticky-switch via WhatsApp <code>轉#CODE</code> (e.g. <code>轉#SK11</code>); <code>轉#列表</code> lists codes; binding lasts until the next <code>轉#…</code>.",
+    "routing.detectedTitle": "Detected groups",
+    "routing.detectedLede":
+      "Reported by the connected local-agent (bot must already be a member). Invite links are not JIDs; copy a JID into a project routing form below.",
+    "routing.detectedEmpty":
+      "No group list yet. Ensure the agent is online and the bot has joined the target group; the list refreshes with heartbeats (~every minute).",
+    "routing.detectedMeta": "{count} group(s) · updated {updated}",
+    "routing.detectedOffline": "Agent offline — showing last report (may be stale).",
+    "routing.copyJid": "Copy JID",
+    "routing.copied": "Copied",
+    "routing.copyFailed": "Copy failed — select manually",
     "routing.sticky": "Sticky bindings (multi-eligible phones)",
     "routing.stickyEmpty": "No sticky bindings yet.",
     "routing.stickyMeta": "{count} sticky phone(s)",

@@ -4,6 +4,8 @@ export type HeartbeatPayload = {
   sessionStatus: "connected" | "qr" | "disconnected" | "starting";
   qrNeeded?: boolean;
   detail?: string;
+  groups?: Array<{ jid: string; name?: string }>;
+  groupsUpdatedAt?: string;
 };
 
 export type InboundPayload = {

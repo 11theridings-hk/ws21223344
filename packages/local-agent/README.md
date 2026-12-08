@@ -47,5 +47,6 @@ Open `http://127.0.0.1:8787/pair?token=<WA_PAIR_TOKEN>` to scan QR.
 - **LID:** disk map + `getContactLidAndPhone`; outbound prefers mapped `@lid` before `@c.us`.
 - **EBUSY:** `.\scripts\recover-wa-session.ps1` (see ops guide). Prefer OS KeepAlive over hard kills.
 - **Heartbeat:** cloud `agent.connected` requires heartbeat within 60s.
+- **Groups:** heartbeat reports member `@g.us` chats to the gateway (admin UI can copy JIDs without Mac access). Local: `GET /groups` with pair token. Bot must already be in the group — invite links are not JIDs.
 
 Ops guide: [docs/ops-local.md](../../docs/ops-local.md) · 中文：[docs/ops-checklist-zh.md](../../docs/ops-checklist-zh.md).

@@ -71,7 +71,8 @@ Health: `curl http://127.0.0.1:8787/health` or `.\scripts\health-local-stack.ps1
 
 | Loop | Behavior |
 |------|----------|
-| Heartbeat | `POST /v1/agent/heartbeat` every `WA_HEARTBEAT_INTERVAL_MS` (default 15s) with session/QR status |
+| Heartbeat | `POST /v1/agent/heartbeat` every `WA_HEARTBEAT_INTERVAL_MS` (default 15s) with session/QR status; also carries known group JIDs (refreshed every `WA_GROUPS_REFRESH_MS`, default 60s) for cloud admin discovery |
+| Groups | `GET /groups` (pair token) lists member `@g.us` chats locally; same list appears in Railway admin **Routing → Detected groups** |
 | Inbound | WhatsApp `message` / `message_create` → `POST /v1/agent/inbound` |
 | Outbound | Poll lease → `sendMessage` text → ack `sent`/`failed` |
 | Reconnect | On disconnect / init failure, exponential backoff re-init (**LocalAuth files kept**) |

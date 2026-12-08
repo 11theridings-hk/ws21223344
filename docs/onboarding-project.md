@@ -41,6 +41,8 @@ WA_GROUPS=120363xxxxxx@g.us|Finance
 DEMO_PORT=3091
 ```
 
+**Finding a real group JID:** add the bot WhatsApp number to the group first, wait for the connected local-agent heartbeat (~1 min), then open Railway admin **Routing → 偵測到的群組** and copy the `@g.us` JID. Invite links alone do not yield a JID. Local Mac fallback: `GET http://127.0.0.1:8787/groups?token=…`.
+
 Second tenant: copy `packages/demo-project/env/demo-b.env.example` with a different id, phones, groups, and port (`3092`).
 
 ## 3. Run the demo (or your app)

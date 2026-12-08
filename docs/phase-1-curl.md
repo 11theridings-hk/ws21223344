@@ -103,7 +103,11 @@ curl -s "$GW/v1/messages/$MSG_ID" \
 curl -s -X POST "$GW/v1/agent/heartbeat" \
   -H "authorization: Bearer $AGENT" \
   -H "content-type: application/json" \
-  -d '{"sessionStatus":"connected"}' | jq
+  -d '{"sessionStatus":"connected","groups":[{"jid":"120363000000001@g.us","name":"A group"}]}' | jq
+
+# Admin: list groups last reported by agent (also on GET /v1/admin/settings → agent.knownGroups)
+curl -s "$GW/v1/admin/agent/groups" \
+  -H "authorization: Bearer $ADMIN" | jq
 
 curl -s "$GW/v1/agent/routing" \
   -H "authorization: Bearer $AGENT" | jq

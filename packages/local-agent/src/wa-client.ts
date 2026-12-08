@@ -22,11 +22,18 @@ export type WaRuntimeState = {
   reconnectAttempt: number;
 };
 
+export type KnownGroup = {
+  jid: string;
+  name?: string;
+};
+
 export type WhatsAppRuntime = {
   start: () => void;
   stop: () => Promise<void>;
   getState: () => WaRuntimeState;
   sendText: (to: string, body: string) => Promise<{ ok: boolean; error?: string; messageId?: string }>;
+  /** Groups the linked account is a member of (from getChats). Empty if not ready. */
+  listKnownGroups: () => Promise<KnownGroup[]>;
 };
 
 function digitsOnly(value: string): string {
@@ -968,10 +975,42 @@ export function createWhatsAppRuntime(
     console.log("[wa] stopped (session files kept)");
   }
 
+  /**
+   * Discover group JIDs the bot already belongs to.
+   * Invite links alone cannot produce a JID — membership (or invite resolution) is required.
+   */
+  async function listKnownGroups(): Promise<KnownGroup[]> {
+    if (config.dryRun || !client || !state.ready) {
+      return [];
+    }
+    const chats = await client.getChats();
+    const out: KnownGroup[] = [];
+    for (const chat of chats) {
+      const id = String(
+        (chat as { id?: { _serialized?: string } }).id?._serialized || "",
+      );
+      if (!id.endsWith("@g.us")) {
+        continue;
+      }
+      const name = String(
+        (chat as { name?: string }).name || "",
+      ).trim();
+      out.push(name ? { jid: id, name } : { jid: id });
+      if (out.length >= 200) {
+        break;
+      }
+    }
+    out.sort((a, b) =>
+      (a.name || a.jid).localeCompare(b.name || b.jid, "en"),
+    );
+    return out;
+  }
+
   return {
     start,
     stop,
     getState: () => ({ ...state }),
     sendText,
+    listKnownGroups,
   };
 }

@@ -65,6 +65,28 @@ export function createStatusServer(config: AgentConfig, wa: WhatsAppRuntime) {
     });
   });
 
+  /**
+   * Local helper: list group JIDs the linked WhatsApp account is already in.
+   * Same data is also pushed to cloud on heartbeat for admin UI (no Mac needed).
+   */
+  app.get("/groups", requirePairToken(config), async (_req, res) => {
+    try {
+      const groups = await wa.listKnownGroups();
+      res.json({
+        ok: true,
+        count: groups.length,
+        groups,
+        note:
+          "Bot must already be a group member. Invite links alone do not yield a JID.",
+      });
+    } catch (e) {
+      res.status(500).json({
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+      });
+    }
+  });
+
   app.get("/pair", (req, res) => {
     const token = String(req.query.token || "");
     if (token !== config.pairToken) {

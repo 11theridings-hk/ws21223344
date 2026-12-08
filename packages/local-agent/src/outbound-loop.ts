@@ -81,17 +81,56 @@ export function startHeartbeatLoop(
   wa: WhatsAppRuntime,
 ): { stop: () => void } {
   let stopped = false;
+  let groupsCache: Array<{ jid: string; name?: string }> | null = null;
+  let groupsUpdatedAt: string | null = null;
+  let lastGroupsRefreshAt = 0;
+  let groupsRefreshBusy = false;
+
+  async function refreshGroupsIfDue(): Promise<void> {
+    const state = wa.getState();
+    if (!state.ready || config.dryRun || groupsRefreshBusy) {
+      return;
+    }
+    const due =
+      lastGroupsRefreshAt === 0 ||
+      Date.now() - lastGroupsRefreshAt >= config.groupsRefreshMs;
+    if (!due) {
+      return;
+    }
+    groupsRefreshBusy = true;
+    try {
+      const groups = await wa.listKnownGroups();
+      groupsCache = groups;
+      groupsUpdatedAt = new Date().toISOString();
+      lastGroupsRefreshAt = Date.now();
+      console.log("[groups] refreshed", groups.length);
+    } catch (e) {
+      console.warn(
+        "[groups] refresh failed",
+        e instanceof Error ? e.message : e,
+      );
+    } finally {
+      groupsRefreshBusy = false;
+    }
+  }
 
   async function tick(): Promise<void> {
     if (stopped) {
       return;
     }
+    await refreshGroupsIfDue();
     const state = wa.getState();
     try {
       await gateway.heartbeat({
         sessionStatus: state.sessionStatus,
         qrNeeded: state.qrNeeded,
         detail: state.lastError || state.me || undefined,
+        ...(groupsCache
+          ? {
+              groups: groupsCache,
+              groupsUpdatedAt: groupsUpdatedAt || undefined,
+            }
+          : {}),
       });
     } catch (e) {
       console.warn(

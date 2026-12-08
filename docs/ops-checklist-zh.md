@@ -27,6 +27,7 @@
 - 網址：`https://wa-bot-2424242.up.railway.app/admin/`（或你的 Railway 網域 `/admin/`）
 - 登入：貼上 Railway 變數 **`ADMIN_API_KEY`**（會寫入 7 天 HttpOnly cookie）
 - 可做：專案建立／暫停／撤銷、旋轉 token／webhook secret（只顯示一次）、改白名單／群 JID、用量（條數＋位元組）、**調整 pacing／jitter**（寫入 DB 即生效）、**Resend 告警**
+- **找群組 JID（不必上 Mac）：**路由分頁上方 **偵測到的群組** — local-agent 心跳會回報 bot **已加入**的群（名稱 + `@g.us` JID，可複製）。邀請連結本身不是 JID；bot 必須先在群內。本機亦可：`curl -H "authorization: Bearer $WA_PAIR_TOKEN" http://127.0.0.1:8787/groups`
 - **路由規則：**群組 JID 仍互斥（重疊 → **409** `routing_conflict`）。電話可掛多個啟用中專案；多資格號碼用 WhatsApp `轉#代碼`／`轉#列表` 黏著切換（詳見 [project-switch.md](./project-switch.md)）
 - 介面預設繁中（zh-HK），右上可切換 **中文／English**（偏好存瀏覽器）
 - 詳見 [phase-5-admin.md](./phase-5-admin.md)

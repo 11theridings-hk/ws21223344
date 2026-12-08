@@ -739,6 +739,27 @@ export function createAdminRouter(config: AppConfig): Router {
   );
 
   router.get(
+    "/v1/admin/agent/groups",
+    admin,
+    asyncHandler(async (_req, res) => {
+      const agent = getAgentState();
+      const connected =
+        agent.lastHeartbeatAt !== null &&
+        Date.now() - Date.parse(agent.lastHeartbeatAt) < 60_000;
+      res.json({
+        ok: true,
+        connected,
+        lastHeartbeatAt: agent.lastHeartbeatAt,
+        sessionStatus: agent.sessionStatus,
+        groupsUpdatedAt: agent.groupsUpdatedAt,
+        groups: agent.knownGroups,
+        note:
+          "Groups reported by local-agent from WhatsApp membership (@g.us). Invite links are not JIDs; the bot must already be in the group.",
+      });
+    }),
+  );
+
+  router.get(
     "/v1/admin/settings",
     admin,
     asyncHandler(async (_req, res) => {
@@ -764,6 +785,8 @@ export function createAdminRouter(config: AppConfig): Router {
             lastHeartbeatAt: agent.lastHeartbeatAt,
             sessionStatus: agent.sessionStatus,
             qrNeeded: agent.qrNeeded,
+            knownGroups: agent.knownGroups,
+            groupsUpdatedAt: agent.groupsUpdatedAt,
           },
           pacing: metrics.pacing,
           pacingConfig: pacing,
