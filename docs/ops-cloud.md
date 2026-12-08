@@ -90,7 +90,7 @@ Expect `"ok":true` and `"database":{"ok":true}`.
 
 Admin console (Phase 5): open `https://<your-railway-domain>/admin/` and sign in with **`ADMIN_API_KEY`**. Details: [phase-5-admin.md](./phase-5-admin.md).
 
-**Group JIDs without Mac access:** once local-agent is connected, open **Routing → 偵測到的群組** (or `GET /v1/admin/agent/groups`). The agent must already be a WhatsApp group member — invite links are not JIDs.
+**Group JIDs without Mac access:** once local-agent is connected, open **Routing → 偵測到的群組** (or `GET /v1/admin/agent/groups`). The table contrasts agent groups vs routing — unbound rows sort first with 「未綁定」. The agent must already be a WhatsApp group member — invite links are not JIDs.
 
 Create a project (API or console):
 

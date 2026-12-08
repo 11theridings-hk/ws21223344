@@ -75,7 +75,7 @@ Optional Railway note: no `RESEND_API_KEY` env required — key lives in admin D
 | 本機心跳／QR 狀態 | Done |
 | 告警設定（Resend） | Done |
 | 仿人節奏參數可調 | Done (admin persist + apply) |
-| 載入群組清單 | **Done** — local-agent reports member `@g.us` chats on heartbeat; Admin **Routing → 偵測到的群組** shows copyable JIDs. Still paste into project routing (invite link ≠ JID; bot must be a member) |
+| 載入群組清單 | **Done** — local-agent reports member `@g.us` chats on heartbeat; Admin **Routing → 偵測到的群組** contrasts agent groups vs routing (unbound first, 「未綁定」 highlight, Copy / Add to project…). Invite link ≠ JID; bot must be a member |
 
 ## Extra admin APIs
 

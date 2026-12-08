@@ -14,6 +14,8 @@ const state = {
   billing: null,
   settings: null,
   metrics: null,
+  /** Latest GET /v1/admin/agent/groups payload (Routing contrast table). */
+  agentGroups: null,
   editingProjectId: null,
   editingBillingProjectId: null,
 };
@@ -226,7 +228,7 @@ async function refreshBilling() {
 async function refreshAll() {
   ensureBillingMonthDefault();
   const ym = currentBillingMonthValue();
-  const [projects, routing, usage, billing, settings, metrics] =
+  const [projects, routing, usage, billing, settings, metrics, agentGroups] =
     await Promise.all([
       api("/v1/admin/projects"),
       api("/v1/admin/routing"),
@@ -234,6 +236,7 @@ async function refreshAll() {
       api(`/v1/admin/billing?yearMonth=${encodeURIComponent(ym)}`),
       api("/v1/admin/settings"),
       api("/v1/admin/metrics"),
+      api("/v1/admin/agent/groups"),
     ]);
   state.projects = projects.projects || [];
   state.routing = routing;
@@ -241,12 +244,67 @@ async function refreshAll() {
   state.billing = billing;
   state.settings = settings.settings;
   state.metrics = metrics.metrics;
+  state.agentGroups = agentGroups;
+  syncAgentGroupsIntoSettings(agentGroups);
   renderOverview();
   renderProjects();
   renderRouting();
   renderUsage();
   renderBilling();
   renderSettings();
+}
+
+function syncAgentGroupsIntoSettings(agentGroups) {
+  if (!agentGroups || !state.settings?.agent) return;
+  state.settings.agent.connected = agentGroups.connected;
+  state.settings.agent.lastHeartbeatAt =
+    agentGroups.lastHeartbeatAt ?? state.settings.agent.lastHeartbeatAt;
+  state.settings.agent.sessionStatus =
+    agentGroups.sessionStatus ?? state.settings.agent.sessionStatus;
+  state.settings.agent.knownGroups = Array.isArray(agentGroups.groups)
+    ? agentGroups.groups
+    : [];
+  state.settings.agent.groupsUpdatedAt = agentGroups.groupsUpdatedAt;
+}
+
+async function refreshDetectedGroupsOnly() {
+  const [agentGroups, routing] = await Promise.all([
+    api("/v1/admin/agent/groups"),
+    api("/v1/admin/routing"),
+  ]);
+  state.agentGroups = agentGroups;
+  state.routing = routing;
+  syncAgentGroupsIntoSettings(agentGroups);
+  renderDetectedGroups();
+}
+
+/** Map group JID → { projectId, projectName, label?, enabled } from routing snapshots. */
+function buildGroupBindingIndex() {
+  const byJid = new Map();
+  const snaps = state.routing?.snapshots || [];
+  for (const s of snaps) {
+    const projectId = s.project?.id;
+    const projectName = s.project?.name || projectId || "—";
+    for (const g of s.routing?.groups || []) {
+      if (!g?.jid) continue;
+      const prev = byJid.get(g.jid);
+      // Prefer an enabled binding when duplicates somehow exist.
+      if (prev && prev.enabled && g.enabled === false) continue;
+      byJid.set(g.jid, {
+        projectId,
+        projectName,
+        label: g.label,
+        enabled: g.enabled !== false,
+      });
+    }
+  }
+  return byJid;
+}
+
+function routableProjects() {
+  return (state.projects || []).filter(
+    (p) => p.status === "active" || p.status === "paused",
+  );
 }
 
 function renderOverview() {
@@ -375,36 +433,110 @@ async function copyText(text) {
 function renderDetectedGroups() {
   const root = $("#detected-groups");
   if (!root) return;
+  const payload = state.agentGroups;
   const agent = state.settings?.agent || {};
-  const groups = Array.isArray(agent.knownGroups) ? agent.knownGroups : [];
-  const offlineNote = agent.connected
+  const connected =
+    typeof payload?.connected === "boolean"
+      ? payload.connected
+      : Boolean(agent.connected);
+  const groups = Array.isArray(payload?.groups)
+    ? payload.groups
+    : Array.isArray(agent.knownGroups)
+      ? agent.knownGroups
+      : [];
+  const groupsUpdatedAt =
+    payload?.groupsUpdatedAt ?? agent.groupsUpdatedAt ?? null;
+  const bindings = buildGroupBindingIndex();
+  const projects = routableProjects();
+
+  const rows = groups
+    .map((g) => {
+      const bind = bindings.get(g.jid) || null;
+      return {
+        jid: g.jid,
+        name: g.name || "",
+        bound: Boolean(bind),
+        projectId: bind?.projectId || null,
+        projectName: bind?.projectName || null,
+        enabled: bind?.enabled !== false,
+      };
+    })
+    .sort((a, b) => {
+      if (a.bound !== b.bound) return a.bound ? 1 : -1;
+      const an = (a.name || a.jid).localeCompare(b.name || b.jid, "zh-HK");
+      return an;
+    });
+
+  const unboundCount = rows.filter((r) => !r.bound).length;
+  const offlineNote = connected
     ? ""
     : `<p class="meta warn-text">${escapeHtml(t("routing.detectedOffline"))}</p>`;
-  const body = groups.length
+
+  const projectOptions = projects
+    .map(
+      (p) =>
+        `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${escapeHtml(p.id)})</option>`,
+    )
+    .join("");
+
+  const body = rows.length
     ? `<p class="meta">${escapeHtml(
         t("routing.detectedMeta", {
-          count: groups.length,
-          updated: fmtTime(agent.groupsUpdatedAt),
+          count: rows.length,
+          unbound: unboundCount,
+          updated: fmtTime(groupsUpdatedAt),
         }),
       )}</p>
-      <ul class="detected-group-list">
-        ${groups
-          .map(
-            (g) => `<li>
-              <div class="detected-group-main">
-                <strong>${escapeHtml(g.name || t("overview.na"))}</strong>
-                <code class="detected-jid">${escapeHtml(g.jid)}</code>
-              </div>
-              <button type="button" class="btn tiny ghost" data-copy-jid="${escapeHtml(g.jid)}">${escapeHtml(t("routing.copyJid"))}</button>
-            </li>`,
-          )
-          .join("")}
-      </ul>`
+      <div class="table-wrap detected-groups-table-wrap">
+        <table class="detected-groups-table">
+          <thead>
+            <tr>
+              <th>${escapeHtml(t("routing.th.name"))}</th>
+              <th>${escapeHtml(t("routing.th.jid"))}</th>
+              <th>${escapeHtml(t("routing.th.bound"))}</th>
+              <th>${escapeHtml(t("routing.th.actions"))}</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map((r) => {
+                const boundCell = r.bound
+                  ? `<span class="bound-pill">${escapeHtml(r.projectName || r.projectId)}${
+                      r.enabled
+                        ? ""
+                        : escapeHtml(t("routing.off"))
+                    }</span>`
+                  : `<span class="unbound-pill">${escapeHtml(t("routing.unbound"))}</span>`;
+                const addControl = r.bound
+                  ? ""
+                  : projects.length
+                    ? `<select class="add-to-project" aria-label="${escapeHtml(t("routing.addToProject"))}" data-add-jid="${escapeHtml(r.jid)}" data-add-name="${escapeHtml(r.name || "")}">
+                         <option value="">${escapeHtml(t("routing.addToProject"))}</option>
+                         ${projectOptions}
+                       </select>`
+                    : `<span class="meta">${escapeHtml(t("routing.noProjects"))}</span>`;
+                return `<tr class="${r.bound ? "is-bound" : "is-unbound"}">
+                  <td><strong>${escapeHtml(r.name || t("overview.na"))}</strong></td>
+                  <td><code class="detected-jid">${escapeHtml(r.jid)}</code></td>
+                  <td>${boundCell}</td>
+                  <td class="detected-actions">
+                    <button type="button" class="btn tiny ghost" data-copy-jid="${escapeHtml(r.jid)}">${escapeHtml(t("routing.copyJid"))}</button>
+                    ${addControl}
+                  </td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>`
     : `<p class="meta">${escapeHtml(t("routing.detectedEmpty"))}</p>`;
 
   root.innerHTML = `<article class="detected-groups-card">
-    <header>
+    <header class="detected-groups-head">
       <h3>${escapeHtml(t("routing.detectedTitle"))}</h3>
+      <button type="button" class="btn tiny ghost" id="refresh-detected-groups" data-i18n-skip>
+        ${escapeHtml(t("routing.refreshGroups"))}
+      </button>
     </header>
     <p class="meta">${escapeHtml(t("routing.detectedLede"))}</p>
     ${offlineNote}
@@ -875,7 +1007,7 @@ function openProjectDialog(project = null) {
   dialog.showModal();
 }
 
-function openRoutingDialog(projectId) {
+function openRoutingDialog(projectId, options = {}) {
   const snap = (state.routing?.snapshots || []).find(
     (s) => s.project.id === projectId,
   );
@@ -883,9 +1015,23 @@ function openRoutingDialog(projectId) {
   $("#routing-project-id").textContent = projectId;
   form.dataset.projectId = projectId;
   form.phones.value = (snap?.routing?.allowedPhones || []).join("\n");
-  form.groups.value = (snap?.routing?.groups || [])
-    .map((g) => `${g.jid}${g.label ? `|${g.label}` : ""}`)
-    .join("\n");
+  let groupLines = (snap?.routing?.groups || []).map(
+    (g) => `${g.jid}${g.label ? `|${g.label}` : ""}`,
+  );
+  const prependJid = options.prependJid?.trim();
+  if (prependJid) {
+    const already = groupLines.some(
+      (line) => line.split("|")[0].trim() === prependJid,
+    );
+    if (!already) {
+      const label = options.prependLabel?.trim();
+      groupLines = [
+        `${prependJid}${label ? `|${label}` : ""}`,
+        ...groupLines,
+      ];
+    }
+  }
+  form.groups.value = groupLines.join("\n");
   $("#routing-error").hidden = true;
   $("#routing-dialog").showModal();
 }
@@ -1121,6 +1267,18 @@ $("#projects-table").addEventListener("click", async (e) => {
 });
 
 $("#detected-groups").addEventListener("click", async (e) => {
+  const refreshBtn = e.target.closest("#refresh-detected-groups");
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    try {
+      await refreshDetectedGroupsOnly();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      refreshBtn.disabled = false;
+    }
+    return;
+  }
   const btn = e.target.closest("button[data-copy-jid]");
   if (!btn) return;
   const jid = btn.getAttribute("data-copy-jid") || "";
@@ -1131,6 +1289,20 @@ $("#detected-groups").addEventListener("click", async (e) => {
   setTimeout(() => {
     btn.textContent = prev;
   }, 1500);
+});
+
+$("#detected-groups").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-add-jid]");
+  if (!sel) return;
+  const projectId = sel.value;
+  const jid = sel.getAttribute("data-add-jid") || "";
+  const name = sel.getAttribute("data-add-name") || "";
+  if (!projectId || !jid) return;
+  openRoutingDialog(projectId, {
+    prependJid: jid,
+    prependLabel: name || undefined,
+  });
+  sel.value = "";
 });
 
 $("#routing-list").addEventListener("click", (e) => {
