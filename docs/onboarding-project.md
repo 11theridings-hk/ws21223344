@@ -110,6 +110,27 @@ curl -s -X POST "$GW/v1/messages" \
 
 Outbound is queued on the cloud; the local agent leases and sends. No direct WhatsApp API from the business project.
 
+### Send an image (phase 1)
+
+Cloud must have `OUTBOUND_IMAGE_ENABLED=1` **after** local-agent is upgraded.
+
+```bash
+# 1. Upload JPEG/PNG bytes (≤5MB)
+UPLOAD=$(curl -s -X POST "$GW/v1/outbound-media" \
+  -H "authorization: Bearer $WA_PROJECT_TOKEN" \
+  -H "content-type: image/jpeg" \
+  --data-binary @photo.jpg)
+MEDIA_ID=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).mediaId)' "$UPLOAD")
+
+# 2. Enqueue image send
+curl -s -X POST "$GW/v1/messages" \
+  -H "authorization: Bearer $WA_PROJECT_TOKEN" \
+  -H "content-type: application/json" \
+  -d "{\"to\":\"85291110001\",\"type\":\"image\",\"mediaId\":\"$MEDIA_ID\",\"caption\":\"optional\",\"idempotencyKey\":\"onboard-img-1\"}"
+```
+
+Text `POST /v1/messages` with `to` + `text` is unchanged.
+
 ## Checklist
 
 - [ ] Project created; token + webhook secret stored  

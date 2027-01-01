@@ -36,7 +36,26 @@ export const OutboundJobStatusSchema = z.enum([
   "dead",
 ]);
 
-export const OutboundMessageTypeSchema = z.enum(["text"]);
+/** Phase 1 outbound types. `document` / `audio` / `video` reserved for later. */
+export const OutboundMessageTypeSchema = z.enum(["text", "image"]);
+
+export const OutboundImageMimeSchema = z.enum([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+]);
+
+export const TextOutboundPayloadSchema = z.object({
+  text: z.string().min(1),
+});
+
+export const ImageOutboundPayloadSchema = z.object({
+  mediaId: z.string().min(1),
+  mimeType: OutboundImageMimeSchema,
+  sizeBytes: z.number().int().positive(),
+  caption: z.string().max(1024).optional(),
+  contractVersion: z.literal(2).optional(),
+});
 
 export const OutboundJobSchema = z.object({
   id: z.string().uuid(),
@@ -45,9 +64,7 @@ export const OutboundJobSchema = z.object({
   to: z.string().min(1),
   type: OutboundMessageTypeSchema,
   priority: z.enum(["conversation", "system", "broadcast"]).optional(),
-  payload: z.object({
-    text: z.string().min(1),
-  }),
+  payload: z.union([TextOutboundPayloadSchema, ImageOutboundPayloadSchema]),
   status: OutboundJobStatusSchema,
   attempts: z.number().int().nonnegative(),
   availableAt: z.string().datetime(),
@@ -90,9 +107,34 @@ export const MessagePrioritySchema = z.enum([
   "broadcast",
 ]);
 
-export const CreateMessageRequestSchema = z.object({
+const TextCreateMessageRequestSchema = z.object({
   to: z.string().min(1),
+  type: z.literal("text").optional(),
   text: z.string().min(1),
   idempotencyKey: z.string().min(1),
   priority: MessagePrioritySchema.optional().default("system"),
+});
+
+const ImageCreateMessageRequestSchema = z.object({
+  to: z.string().min(1),
+  type: z.literal("image"),
+  mediaId: z.string().min(1),
+  caption: z.string().max(1024).optional(),
+  idempotencyKey: z.string().min(1),
+  priority: MessagePrioritySchema.optional().default("system"),
+});
+
+/** Text stays the default: omit `type` and send `text` as before. */
+export const CreateMessageRequestSchema = z.union([
+  ImageCreateMessageRequestSchema,
+  TextCreateMessageRequestSchema,
+]);
+
+export const UploadOutboundMediaResponseSchema = z.object({
+  ok: z.literal(true),
+  contractVersion: z.literal(2),
+  mediaId: z.string().min(1),
+  type: z.enum(["image/jpeg", "image/png"]),
+  sizeBytes: z.number().int().positive(),
+  expiresAt: z.string().datetime(),
 });

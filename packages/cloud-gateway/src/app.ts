@@ -7,6 +7,7 @@ import { createAgentRouter } from "./routes/agent.js";
 import { createHealthRouter } from "./routes/health.js";
 import { createMediaRouter } from "./routes/media.js";
 import { createMessagesRouter } from "./routes/messages.js";
+import { createOutboundMediaRouter } from "./routes/outbound-media.js";
 import { createRoutingRouter } from "./routes/routing.js";
 
 export function createApp(config: AppConfig) {
@@ -21,6 +22,7 @@ export function createApp(config: AppConfig) {
   app.use(createAdminUiRouter());
   app.use(createHealthRouter(config));
   app.use(createMediaRouter());
+  app.use(createOutboundMediaRouter(config));
   app.use((req, res, next) => {
     if (req.path.startsWith("/v1/")) {
       res.setHeader("Cache-Control", "no-store");

@@ -7,7 +7,7 @@ On-prem WhatsApp agent (Phase 2). Structure and ops habits mirror existing WS-BO
 1. WhatsApp session / QR / status heartbeat  
 2. Inbound text (+ MIME-whitelisted media ≤5MB as `raw.media` with `type`/`sizeBytes`/`dataBase64`) → `POST /v1/agent/inbound` (cloud prefers temp `url` on the project webhook)  
 
-3. Poll `GET /v1/agent/outbound/lease` → send text → ack  
+3. Poll `GET /v1/agent/outbound/lease` → send text, or download outbound JPEG/PNG with the agent token and send via official `MessageMedia` → ack  
 4. **No** business commands, **no** SK11, **no** bypass `/api/send`
 
 ## Env

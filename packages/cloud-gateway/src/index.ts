@@ -6,6 +6,10 @@ import {
   startMediaStorePurge,
   stopMediaStorePurge,
 } from "./media-store.js";
+import {
+  startOutboundMediaStorePurge,
+  stopOutboundMediaStorePurge,
+} from "./outbound-media-store.js";
 import { migrateSchema } from "./migrate.js";
 import { initRuntimeSettings } from "./runtime-settings.js";
 
@@ -48,6 +52,10 @@ async function main() {
   await initRuntimeSettings(pool, config.pacing);
   const alertTimer = startAlertWatcher(pool);
   startMediaStorePurge(config.mediaTtlMs);
+  startOutboundMediaStorePurge(
+    config.outboundMediaTtlMs,
+    config.outboundMediaTmpDir,
+  );
 
   const app = createApp(config);
   const host = process.env.HOST?.trim() || "0.0.0.0";
@@ -65,6 +73,7 @@ async function main() {
     console.log(`shutting down (${signal})`);
     clearInterval(alertTimer);
     stopMediaStorePurge();
+    stopOutboundMediaStorePurge();
     server.close();
     await closePool();
     process.exit(0);

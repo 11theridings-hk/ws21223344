@@ -75,7 +75,7 @@ const dict = {
     "routing.conflict": "衝突：{detail}",
     "usage.title": "用量計量",
     "usage.lede":
-      "訊息則數加上媒體／流量位元組（入站媒體 sizeBytes；出站暫以 UTF-8 文字長度計算）。",
+      "訊息則數加上媒體／流量位元組（入站媒體 sizeBytes；出站文字計 UTF-8 長度，出站圖片計檔案大小）。",
     "usage.days": "日數",
     "usage.chartAria": "用量圖表",
     "usage.th.day": "日期",
@@ -295,7 +295,7 @@ const dict = {
     "routing.conflict": "Conflict: {detail}",
     "usage.title": "Usage metering",
     "usage.lede":
-      "Message counts plus media/traffic bytes (inbound media sizeBytes; outbound UTF-8 text length for MVP).",
+      "Message counts plus media/traffic bytes (inbound media sizeBytes; outbound UTF-8 text length or image file size).",
     "usage.days": "Days",
     "usage.chartAria": "Usage chart",
     "usage.th.day": "Day",

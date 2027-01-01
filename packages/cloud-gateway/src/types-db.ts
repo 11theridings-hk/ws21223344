@@ -30,7 +30,14 @@ export type OutboundJobRow = {
   idempotency_key: string;
   destination: string;
   message_type: string;
-  payload: { text?: string } & Record<string, unknown>;
+  payload: {
+    text?: string;
+    mediaId?: string;
+    mimeType?: string;
+    sizeBytes?: number;
+    caption?: string;
+    contractVersion?: number;
+  } & Record<string, unknown>;
   status: "queued" | "leased" | "sent" | "failed" | "dead";
   priority: number;
   attempts: number;

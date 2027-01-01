@@ -74,6 +74,10 @@ WhatsApp 登入狀態會保留在 `packages\local-agent\.wwebjs_auth`（不要�
 4. Agent 恢復後，雲端佇列會自動 lease，不必重送 demo。
 5. 可選：`.env` 設 `WA_CATCHUP_ENABLED=0` 關閉 ready 暖機（減少 Puppeteer 壓力）；`WA_RECONNECT_LOCK_WAIT_MS` 控制重連前等鎖時間。
 
+## 出站圖片（第一期）
+
+先升級本機 local-agent，再在雲端設 `OUTBOUND_IMAGE_ENABLED=1`。保留 `.wwebjs_auth`，session 仍有效就不必重掃 QR。專案先 `POST /v1/outbound-media` 上傳 JPEG／PNG（≤5MB），再 `POST /v1/messages` 帶 `type:"image"` 與 `mediaId`。文字發送不變。
+
 ## 出站失敗 / 死信（雲端已實作）
 
 - 每次 lease 算一次 attempt；ack `failed` 後指數退避重試。

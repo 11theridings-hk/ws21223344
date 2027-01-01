@@ -7,6 +7,7 @@ Minimal business-project mock for multi-tenant verification (Phase 3). **Not SK1
 - `POST /inbound` — verifies cloud HMAC (`x-wa-timestamp` / `x-wa-signature`)
 - `POST /sync-routing` — `PUT /v1/routing` with `WA_ALLOWED_PHONES` / `WA_GROUPS` (**refuses empty** — will not wipe the cloud whitelist)
 - Auto-reply via `POST /v1/messages` for text **and** inbound media (`raw.media` with `sizeBytes`/`type`/`url` or `dataBase64`; disable with `DEMO_AUTO_REPLY=0`)
+- Optional image echo: `DEMO_IMAGE_REPLY=1` re-uploads an accepted inbound JPEG/PNG to `POST /v1/outbound-media` and sends `type:"image"` (gateway must have `OUTBOUND_IMAGE_ENABLED=1`)
 
 ## Two configs (A/B)
 
