@@ -8,7 +8,8 @@ import { HttpError } from "../errors.js";
 import { asyncHandler } from "../middleware.js";
 import { requirePool } from "../require-db.js";
 import { getProjectById } from "../repos/projects.js";
-import { ackJob, leaseJobs } from "../repos/jobs.js";
+import { ackJob, deadLetterJob, leaseJobs } from "../repos/jobs.js";
+import { outboundMediaAvailable } from "../outbound-media-store.js";
 import {
   listActiveRouting,
   mergeRoutingForAgent,
@@ -148,11 +149,40 @@ export function createAgentRouter(config: AppConfig): Router {
         pool,
         pacing,
         leaseSeconds,
+        {
+          mediaLeaseSeconds: config.mediaLeaseSeconds,
+          allowImageJobs: config.outboundImageEnabled,
+        },
       );
+      const leased = jobs[0];
+      if (leased?.type === "image") {
+        const mediaId =
+          "mediaId" in leased.payload ? leased.payload.mediaId : "";
+        const available = outboundMediaAvailable(
+          mediaId,
+          leased.projectId,
+          config.outboundMediaTmpDir,
+        );
+        if (!available) {
+          await deadLetterJob(pool, leased.id, "media_unavailable");
+          res.json({
+            ok: true,
+            jobs: [],
+            leaseSeconds: config.mediaLeaseSeconds,
+            serial: true,
+            maxInFlight: pacing.maxInFlight,
+            requestedLimit: requested,
+            skippedReason: "media_unavailable",
+          });
+          return;
+        }
+      }
+      const effectiveLease =
+        leased?.type === "image" ? config.mediaLeaseSeconds : leaseSeconds;
       res.json({
         ok: true,
         jobs,
-        leaseSeconds,
+        leaseSeconds: jobs.length ? effectiveLease : leaseSeconds,
         serial: true,
         maxInFlight: pacing.maxInFlight,
         requestedLimit: requested,
@@ -188,10 +218,16 @@ export function createAgentRouter(config: AppConfig): Router {
       }
       if (parsed.data.result === "sent") {
         try {
-          // Outbound is text/URL MVP — meter UTF-8 text bytes as traffic proxy.
-          const textBytes = Buffer.byteLength(job.payload.text || "", "utf8");
+          const bytes =
+            job.type === "image" && "sizeBytes" in job.payload
+              ? Math.max(0, job.payload.sizeBytes) +
+                Buffer.byteLength(job.payload.caption || "", "utf8")
+              : Buffer.byteLength(
+                  "text" in job.payload ? job.payload.text || "" : "",
+                  "utf8",
+                );
           await bumpUsage(pool, job.projectId, "outbound", {
-            bytes: textBytes,
+            bytes,
           });
         } catch {
           // Metering must not fail the ack path.

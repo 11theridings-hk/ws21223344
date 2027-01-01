@@ -5,11 +5,15 @@ export {
   RoutingSnapshotSchema,
   OutboundJobStatusSchema,
   OutboundMessageTypeSchema,
+  OutboundImageMimeSchema,
+  TextOutboundPayloadSchema,
+  ImageOutboundPayloadSchema,
   OutboundJobSchema,
   InboundEventSchema,
   HealthResponseSchema,
   MessagePrioritySchema,
   CreateMessageRequestSchema,
+  UploadOutboundMediaResponseSchema,
 } from "./schemas.js";
 
 export type {
@@ -24,4 +28,7 @@ export type {
   HealthResponse,
   MessagePriority,
   CreateMessageRequest,
+  UploadOutboundMediaResponse,
+  TextOutboundPayload,
+  ImageOutboundPayload,
 } from "./types.js";

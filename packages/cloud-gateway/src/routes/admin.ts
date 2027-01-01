@@ -807,6 +807,11 @@ export function createAdminRouter(config: AppConfig): Router {
             ADMIN_API_KEY: "(set)",
             AGENT_TOKEN: "(set)",
             DATABASE_URL: "(set, value hidden)",
+            OUTBOUND_IMAGE_ENABLED: config.outboundImageEnabled ? "1" : "0",
+            OUTBOUND_MEDIA_TTL_SECONDS: String(
+              Math.round(config.outboundMediaTtlMs / 1000),
+            ),
+            MEDIA_LEASE_SECONDS: String(config.mediaLeaseSeconds),
             RESEND_API_KEY: getPublicAlerts().resendApiKeySet
               ? "(set in DB)"
               : "(not set)",

@@ -203,6 +203,49 @@ app.post("/inbound", async (req, res) => {
         e instanceof Error ? e.message : e,
       );
     }
+
+    if (config.imageReply && media?.accepted) {
+      const mime = (media.type || media.mimetype || "").toLowerCase();
+      const imageMime =
+        mime === "image/png"
+          ? "image/png"
+          : mime === "image/jpeg" || mime === "image/jpg"
+            ? "image/jpeg"
+            : null;
+      if (imageMime) {
+        try {
+          let bytes: Buffer | null = null;
+          if (media.dataBase64) {
+            bytes = Buffer.from(media.dataBase64, "base64");
+          } else if (media.url) {
+            const fetched = await fetch(media.url, {
+              signal: AbortSignal.timeout(15_000),
+            });
+            if (fetched.ok) {
+              bytes = Buffer.from(await fetched.arrayBuffer());
+            }
+          }
+          if (bytes && bytes.length > 0) {
+            const uploaded = await gateway.uploadOutboundImage({
+              bytes,
+              mimeType: imageMime,
+            });
+            const imageQueued = await gateway.sendImage({
+              to: replyTo,
+              mediaId: uploaded.mediaId,
+              caption: `[${config.projectId}] image echo`,
+              idempotencyKey: `reply-image-${eventId || Date.now()}`,
+            });
+            replyQueued = { text: replyQueued, image: imageQueued };
+          }
+        } catch (e) {
+          console.error(
+            `[demo ${config.projectId}] image reply failed`,
+            e instanceof Error ? e.message : e,
+          );
+        }
+      }
+    }
   }
 
   res.json({

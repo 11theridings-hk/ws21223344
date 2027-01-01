@@ -11,14 +11,23 @@ import {
 } from "../pacing.js";
 import { rankToPriority } from "../pacing.js";
 
+export type TextJobPayload = { text: string };
+export type ImageJobPayload = {
+  mediaId: string;
+  mimeType: "image/jpeg" | "image/png" | "image/jpg";
+  sizeBytes: number;
+  caption?: string;
+  contractVersion?: 2;
+};
+
 export type JobView = {
   id: string;
   projectId: string;
   idempotencyKey: string;
   to: string;
-  type: "text";
+  type: "text" | "image";
   priority: MessagePriority;
-  payload: { text: string };
+  payload: TextJobPayload | ImageJobPayload;
   status: OutboundJobRow["status"];
   attempts: number;
   availableAt: string;
@@ -29,16 +38,38 @@ export type JobView = {
 };
 
 function mapJob(row: OutboundJobRow): JobView {
-  const text =
-    typeof row.payload?.text === "string" ? row.payload.text : "";
+  const type = row.message_type === "image" ? "image" : "text";
+  const payload: TextJobPayload | ImageJobPayload =
+    type === "image"
+      ? {
+          mediaId:
+            typeof row.payload?.mediaId === "string" ? row.payload.mediaId : "",
+          mimeType:
+            row.payload?.mimeType === "image/png"
+              ? "image/png"
+              : row.payload?.mimeType === "image/jpg"
+                ? "image/jpg"
+                : "image/jpeg",
+          sizeBytes:
+            typeof row.payload?.sizeBytes === "number"
+              ? row.payload.sizeBytes
+              : 0,
+          ...(typeof row.payload?.caption === "string" && row.payload.caption
+            ? { caption: row.payload.caption }
+            : {}),
+          contractVersion: 2,
+        }
+      : {
+          text: typeof row.payload?.text === "string" ? row.payload.text : "",
+        };
   return {
     id: row.id,
     projectId: row.project_id,
     idempotencyKey: row.idempotency_key,
     to: row.destination,
-    type: "text",
+    type,
     priority: rankToPriority(Number(row.priority ?? 2)),
-    payload: { text },
+    payload,
     status: row.status,
     attempts: row.attempts,
     availableAt: row.available_at.toISOString(),
@@ -55,21 +86,34 @@ export async function createOrGetJob(
     projectId: string;
     idempotencyKey: string;
     to: string;
-    text: string;
+    text?: string;
+    type?: "text" | "image";
+    image?: ImageJobPayload;
     priority?: MessagePriority;
     minReplyDelayMs: number;
   },
 ): Promise<{ job: JobView; created: boolean }> {
   const priority = priorityRank(input.priority ?? "system");
   const delaySec = Math.max(0, Math.ceil(input.minReplyDelayMs / 1000));
+  const messageType = input.type === "image" ? "image" : "text";
+  const payload =
+    messageType === "image"
+      ? {
+          mediaId: input.image?.mediaId ?? "",
+          mimeType: input.image?.mimeType ?? "image/jpeg",
+          sizeBytes: input.image?.sizeBytes ?? 0,
+          ...(input.image?.caption ? { caption: input.image.caption } : {}),
+          contractVersion: 2 as const,
+        }
+      : { text: input.text ?? "" };
 
   const inserted = await pool.query<OutboundJobRow>(
     `INSERT INTO outbound_jobs (
        project_id, idempotency_key, destination, message_type, payload,
        status, priority, available_at
      ) VALUES (
-       $1, $2, $3, 'text', $4::jsonb, 'queued', $5,
-       now() + make_interval(secs => $6)
+       $1, $2, $3, $4, $5::jsonb, 'queued', $6,
+       now() + make_interval(secs => $7)
      )
      ON CONFLICT (project_id, idempotency_key) DO NOTHING
      RETURNING *`,
@@ -77,7 +121,8 @@ export async function createOrGetJob(
       input.projectId,
       input.idempotencyKey,
       input.to,
-      JSON.stringify({ text: input.text }),
+      messageType,
+      JSON.stringify(payload),
       priority,
       delaySec,
     ],
@@ -134,6 +179,7 @@ export async function leaseJobs(
   pool: Pool,
   pacing: PacingConfig,
   leaseSeconds: number,
+  opts: { mediaLeaseSeconds?: number; allowImageJobs?: boolean } = {},
 ): Promise<{ jobs: JobView[]; skippedReason?: string }> {
   const client = await pool.connect();
   try {
@@ -171,13 +217,15 @@ export async function leaseJobs(
       return { jobs: [], skippedReason: "global_daily_cap" };
     }
 
-    const selected = await client.query<{ id: string }>(
-      `SELECT j.id
+    const allowImageJobs = opts.allowImageJobs === true;
+    const selected = await client.query<{ id: string; message_type: string }>(
+      `SELECT j.id, j.message_type
        FROM outbound_jobs j
        WHERE EXISTS (
            SELECT 1 FROM projects p
            WHERE p.id = j.project_id AND p.status = 'active'
          )
+         AND ($2::boolean OR j.message_type = 'text')
          AND (
            (j.status = 'queued' AND j.available_at <= now())
            OR (j.status = 'leased' AND j.leased_until IS NOT NULL AND j.leased_until < now())
@@ -197,13 +245,19 @@ export async function leaseJobs(
        ORDER BY j.priority ASC, j.available_at ASC
        FOR UPDATE OF j SKIP LOCKED
        LIMIT 1`,
-      [pacing.projectRatePerMinute],
+      [pacing.projectRatePerMinute, allowImageJobs],
     );
 
     if (selected.rows.length === 0) {
       await client.query("COMMIT");
       return { jobs: [], skippedReason: "empty_or_rate_limited" };
     }
+
+    const selectedType = selected.rows[0]!.message_type;
+    const effectiveLeaseSeconds =
+      selectedType === "image"
+        ? Math.max(leaseSeconds, opts.mediaLeaseSeconds ?? 180)
+        : leaseSeconds;
 
     const leased = await client.query<OutboundJobRow>(
       `UPDATE outbound_jobs
@@ -213,7 +267,7 @@ export async function leaseJobs(
            updated_at = now()
        WHERE id = $1
        RETURNING *`,
-      [selected.rows[0]!.id, leaseSeconds],
+      [selected.rows[0]!.id, effectiveLeaseSeconds],
     );
 
     await client.query("COMMIT");
@@ -406,6 +460,25 @@ export async function getQueueMetrics(
     },
     config: pacing,
   };
+}
+
+/** Permanent failure (e.g. outbound image missing after restart). */
+export async function deadLetterJob(
+  pool: Pool,
+  id: string,
+  error: string,
+): Promise<JobView | null> {
+  const result = await pool.query<OutboundJobRow>(
+    `UPDATE outbound_jobs
+     SET status = 'dead',
+         error = $2,
+         leased_until = NULL,
+         updated_at = now()
+     WHERE id = $1 AND status IN ('queued', 'leased')
+     RETURNING *`,
+    [id, error],
+  );
+  return result.rows[0] ? mapJob(result.rows[0]) : null;
 }
 
 /** Clear the global jitter gate so the next lease can proceed immediately. */

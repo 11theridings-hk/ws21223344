@@ -7,6 +7,8 @@ export type DemoConfig = {
   allowedPhones: string[];
   groups: Array<{ jid: string; label?: string; enabled?: boolean }>;
   autoReply: boolean;
+  /** When true, accepted inbound JPEG/PNG is re-uploaded and sent back as an image. */
+  imageReply: boolean;
 };
 
 function required(name: string, fallback?: string): string {
@@ -63,6 +65,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): DemoConfig {
     allowedPhones: parsePhones(env.WA_ALLOWED_PHONES),
     groups: parseGroups(env.WA_GROUPS),
     autoReply: env.DEMO_AUTO_REPLY !== "0" && env.DEMO_AUTO_REPLY !== "false",
+    imageReply:
+      env.DEMO_IMAGE_REPLY === "1" || env.DEMO_IMAGE_REPLY === "true",
   };
 }
 

@@ -64,7 +64,8 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 |--------|------|-------|
 | `PUT` | `/v1/routing` | Full snapshot; **group** overlap across active projects → **409** `routing_conflict`; phones may be multi-listed |
 | `GET` | `/v1/routing` | Read own snapshot |
-| `POST` | `/v1/messages` | Enqueue text outbound; optional `priority` (`conversation`\|`system`\|`broadcast`); idempotent on `(projectId, idempotencyKey)` |
+| `POST` | `/v1/outbound-media` | Upload JPEG/PNG bytes (`Content-Type: image/jpeg` or `image/png`, ≤5MB). Returns `mediaId`. Requires `OUTBOUND_IMAGE_ENABLED=1`. |
+| `POST` | `/v1/messages` | Enqueue outbound. Default/`type` omitted: text `{ to, text, idempotencyKey }`. Image: `{ to, type:"image", mediaId, caption?, idempotencyKey }`. Optional `priority`. Idempotent on `(projectId, idempotencyKey)`. |
 | `GET` | `/v1/messages/:id` | Status |
 
 ## Cloud ↔ local agent
@@ -77,6 +78,7 @@ Seed CLI: `npm run seed -w @wa-gateway/cloud-gateway` (HTTP via `GATEWAY_URL` or
 | `POST` | `/v1/agent/outbound/{id}/ack` | `{ "result": "sent" \| "failed" }` — `sent` opens next jitter window |
 | `GET` | `/v1/agent/routing` | Merged phones/groups map (+ sticky / eligibility) for all active projects |
 | `GET` | `/v1/media/:id` | Temp inbound media bytes (opaque id, TTL; no auth). Needs `PUBLIC_BASE_URL` (or Railway public domain) for webhook URLs. |
+| `GET` | `/v1/agent/outbound-media/:id` | Agent download of a previously uploaded outbound image (agent token). Separate store/TTL from inbound `/v1/media`. |
 
 ### Inbound media shape (`raw.media`)
 

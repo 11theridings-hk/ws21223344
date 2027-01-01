@@ -74,7 +74,7 @@ Health: `curl http://127.0.0.1:8787/health` or `.\scripts\health-local-stack.ps1
 | Heartbeat | `POST /v1/agent/heartbeat` every `WA_HEARTBEAT_INTERVAL_MS` (default 15s) with session/QR status; also carries known group JIDs (refreshed every `WA_GROUPS_REFRESH_MS`, default 60s) for cloud admin discovery |
 | Groups | `GET /groups` (pair token) lists member `@g.us` chats locally; same list appears in Railway admin **Routing → Detected groups** |
 | Inbound | WhatsApp `message` / `message_create` → `POST /v1/agent/inbound` |
-| Outbound | Poll lease → `sendMessage` text → ack `sent`/`failed` |
+| Outbound | Poll lease → send text or JPEG/PNG via official `MessageMedia` → ack `sent`/`failed` |
 | Reconnect | On disconnect / init failure, exponential backoff re-init (**LocalAuth files kept**) |
 
 There is **no** local `POST /api/send`. All outbound must be enqueued on the cloud gateway.
@@ -130,6 +130,16 @@ Only use `-WipeSession` when you accept scanning QR again.
 - Temp media: `GET /v1/media/:id` on the gateway (TTL, default 1h). Set `PUBLIC_BASE_URL` (or Railway public domain) so demos/projects can fetch.
 - Oversized / disallowed media is reported in inbound `raw.media` with `accepted: false` (+ `reason`)
 - Demo auto-reply acks media-only messages (mentions type/size/url|base64)
+
+## Media (outbound images, phase 1)
+
+Upgrade **local-agent before** setting Railway `OUTBOUND_IMAGE_ENABLED=1`. Old agents treat image jobs as `empty_text`.
+
+1. On the Mac: pull, rebuild `contracts` + `local-agent`, restart. Keep `.wwebjs_auth` — do not scan QR unless the session is already invalid.
+2. Confirm local `/health` `ready=true` and cloud `agent.connected=true`.
+3. Then set `OUTBOUND_IMAGE_ENABLED=1` on the cloud gateway.
+
+Projects upload bytes to `POST /v1/outbound-media`, then `POST /v1/messages` with `type:"image"` and `mediaId`. Agent downloads via `GET /v1/agent/outbound-media/:id` with the agent token.
 
 ## Outbound queue retry / dead-letter (cloud)
 

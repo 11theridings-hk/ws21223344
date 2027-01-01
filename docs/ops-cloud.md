@@ -23,6 +23,11 @@ Postgres initializes schema from `packages/cloud-gateway/sql/init.sql` (also app
 | `PUBLIC_BASE_URL` | Public HTTPS origin for inbound media temp URLs (`/v1/media/:id`). Falls back to `RAILWAY_PUBLIC_DOMAIN`. Without either, webhooks get `dataBase64` instead of `url`. |
 | `MEDIA_TTL_SECONDS` | Temp media TTL (default `3600`) |
 | `JSON_BODY_LIMIT` | Agent inbound JSON limit (default `8mb` for ≤5MB media) |
+| `OUTBOUND_IMAGE_ENABLED` | `1`/`true` to accept outbound JPEG/PNG upload + image jobs. Default **off** so an old local-agent is not leased image jobs. Enable only after the Mac local-agent is upgraded. |
+| `OUTBOUND_MEDIA_TTL_SECONDS` | Outbound image temp TTL (default `86400`, separate from inbound `MEDIA_TTL_SECONDS`) |
+| `OUTBOUND_MEDIA_TMP_DIR` | Outbound image temp dir (default OS tmp `wa-gateway-outbound-media`) |
+| `OUTBOUND_MEDIA_MAX_BYTES` | Max outbound image size (default 5MB) |
+| `MEDIA_LEASE_SECONDS` | Lease duration for image jobs (default `180`, max `300`) |
 | `JITTER_*` / rate caps | See [phase-4-pacing.md](./phase-4-pacing.md) |
 
 Local agent and demo-project stay **off** Railway (home PC / elsewhere). `contracts` is a library, not a service.

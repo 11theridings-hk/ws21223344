@@ -23,7 +23,13 @@ export type LeasedJob = {
   projectId: string;
   to: string;
   type: string;
-  payload: { text?: string };
+  payload: {
+    text?: string;
+    mediaId?: string;
+    mimeType?: string;
+    sizeBytes?: number;
+    caption?: string;
+  };
 };
 
 export class GatewayClient {
@@ -76,6 +82,33 @@ export class GatewayClient {
     }
     const json = (await res.json()) as { jobs?: LeasedJob[] };
     return Array.isArray(json.jobs) ? json.jobs : [];
+  }
+
+  async downloadOutboundMedia(
+    mediaId: string,
+  ): Promise<{ mimeType: string; dataBase64: string; sizeBytes: number }> {
+    const res = await fetch(
+      `${this.config.gatewayBaseUrl}/v1/agent/outbound-media/${encodeURIComponent(mediaId)}`,
+      {
+        headers: { authorization: `Bearer ${this.config.agentToken}` },
+        signal: AbortSignal.timeout(60_000),
+      },
+    );
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(
+        `outbound_media_failed_${res.status}:${text.slice(0, 200)}`,
+      );
+    }
+    const mimeType = (res.headers.get("content-type") || "image/jpeg")
+      .split(";")[0]!
+      .trim();
+    const buf = Buffer.from(await res.arrayBuffer());
+    return {
+      mimeType,
+      dataBase64: buf.toString("base64"),
+      sizeBytes: buf.length,
+    };
   }
 
   async ackOutbound(

@@ -41,7 +41,7 @@ Session helpers:
 - **Overview** — agent online/offline, DB, queue depth, pacing intervals
 - **Projects** — create / edit webhook / pause / revoke / delete (revoked only) / rotate token & webhook secret (shown once)
 - **Routing** — phones + group JIDs per project; **groups** stay exclusive (**409** `routing_conflict` on overlap). **Phones** may be multi-listed; multi-eligible sticky switch via WhatsApp `轉#CODE` / `轉#列表` (see [project-switch.md](./project-switch.md)); UI shows sticky bindings + multi markers
-- **Usage** — inbound/outbound counts + **bytes** (`usage_daily`; inbound media `sizeBytes`, outbound UTF-8 text length for MVP). **Billing** subsection: per-project monthly fee / quotas / overage rates, current Asia/Hong_Kong month cost preview, download statement PDF (project or all).
+- **Usage** — inbound/outbound counts + **bytes** (`usage_daily`; inbound media `sizeBytes`, outbound UTF-8 text length or outbound image `sizeBytes` + caption). **Billing** subsection: per-project monthly fee / quotas / overage rates, current Asia/Hong_Kong month cost preview, download statement PDF (project or all).
 - **Settings** — editable **pacing** (Postgres persist + immediate apply), **Resend alerts**, env-safe readout
 
 ## Human-like pacing (where it lives)

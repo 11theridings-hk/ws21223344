@@ -60,4 +60,61 @@ export class ProjectGatewayClient {
     }
     return json;
   }
+
+  async uploadOutboundImage(input: {
+    bytes: Buffer;
+    mimeType: "image/jpeg" | "image/png";
+  }): Promise<{ mediaId: string; type: string; sizeBytes: number }> {
+    const res = await fetch(`${this.config.gatewayBaseUrl}/v1/outbound-media`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${this.config.projectToken}`,
+        "content-type": input.mimeType,
+      },
+      body: new Uint8Array(input.bytes),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const json = (await res.json()) as {
+      mediaId?: string;
+      type?: string;
+      sizeBytes?: number;
+    };
+    if (!res.ok || !json.mediaId) {
+      throw new Error(
+        `outbound_media_upload_failed_${res.status}:${JSON.stringify(json).slice(0, 300)}`,
+      );
+    }
+    return {
+      mediaId: json.mediaId,
+      type: json.type || input.mimeType,
+      sizeBytes: json.sizeBytes ?? input.bytes.length,
+    };
+  }
+
+  async sendImage(input: {
+    to: string;
+    mediaId: string;
+    caption?: string;
+    idempotencyKey: string;
+  }): Promise<unknown> {
+    const res = await fetch(`${this.config.gatewayBaseUrl}/v1/messages`, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({
+        to: input.to,
+        type: "image",
+        mediaId: input.mediaId,
+        caption: input.caption,
+        idempotencyKey: input.idempotencyKey,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      throw new Error(
+        `image_message_failed_${res.status}:${JSON.stringify(json).slice(0, 300)}`,
+      );
+    }
+    return json;
+  }
 }

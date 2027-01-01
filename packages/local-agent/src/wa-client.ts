@@ -8,7 +8,7 @@ import type { AgentConfig } from "./config.js";
 import type { GatewayClient } from "./gateway-client.js";
 import { evaluateInboundMedia } from "./media.js";
 
-const { Client, LocalAuth } = wwebjs;
+const { Client, LocalAuth, MessageMedia } = wwebjs;
 
 export type WaRuntimeState = {
   ready: boolean;
@@ -32,6 +32,10 @@ export type WhatsAppRuntime = {
   stop: () => Promise<void>;
   getState: () => WaRuntimeState;
   sendText: (to: string, body: string) => Promise<{ ok: boolean; error?: string; messageId?: string }>;
+  sendImage: (
+    to: string,
+    image: { mimeType: string; dataBase64: string; caption?: string },
+  ) => Promise<{ ok: boolean; error?: string; messageId?: string }>;
   /** Groups the linked account is a member of (from getChats). Empty if not ready. */
   listKnownGroups: () => Promise<KnownGroup[]>;
 };
@@ -410,14 +414,37 @@ export function createWhatsAppRuntime(
   }
 
   async function sendText(toDigitsOrJid: string, body: string) {
-    return enqueueSend(() => sendTextUnlocked(toDigitsOrJid, body));
+    return enqueueSend(() => sendPayloadUnlocked(toDigitsOrJid, body));
   }
 
-  async function sendTextUnlocked(toDigitsOrJid: string, body: string) {
+  async function sendImage(
+    toDigitsOrJid: string,
+    image: { mimeType: string; dataBase64: string; caption?: string },
+  ) {
+    return enqueueSend(() => {
+      const mime = image.mimeType === "image/png" ? "image/png" : "image/jpeg";
+      const media = new MessageMedia(mime, image.dataBase64);
+      const caption = (image.caption || "").trim();
+      return sendPayloadUnlocked(
+        toDigitsOrJid,
+        media,
+        caption ? { caption } : undefined,
+      );
+    });
+  }
+
+  async function sendPayloadUnlocked(
+    toDigitsOrJid: string,
+    content: string | InstanceType<typeof MessageMedia>,
+    options?: { caption?: string },
+  ) {
     if (!client || !state.ready) {
       return { ok: false, error: "WhatsApp client not ready" };
     }
-    const text = body.length > 4000 ? `${body.slice(0, 3990)}…` : body;
+    const payload =
+      typeof content === "string" && content.length > 4000
+        ? `${content.slice(0, 3990)}…`
+        : content;
     const raw = String(toDigitsOrJid || "").trim();
     const digits = digitsOnly(raw.includes("@") ? raw.split("@")[0]! : raw);
 
@@ -467,7 +494,7 @@ export function createWhatsAppRuntime(
 
     for (const chatId of [...new Set(attempts)]) {
       try {
-        const msg = await client.sendMessage(chatId, text);
+        const msg = await client.sendMessage(chatId, payload, options);
         return await afterSend(msg as { id?: { _serialized?: string; id?: string }; to?: string; from?: string });
       } catch (e) {
         lastErr = e instanceof Error ? e.message : "send failed";
@@ -491,7 +518,7 @@ export function createWhatsAppRuntime(
           (wid?.user ? `${wid.user}@${wid.server || "c.us"}` : "");
         if (jid) {
           rememberLidPhone(jid, digits);
-          const msg = await client.sendMessage(jid, text);
+          const msg = await client.sendMessage(jid, payload, options);
           return await afterSend(msg as { id?: { _serialized?: string; id?: string }; to?: string; from?: string });
         }
       } catch (e) {
@@ -1011,6 +1038,7 @@ export function createWhatsAppRuntime(
     stop,
     getState: () => ({ ...state }),
     sendText,
+    sendImage,
     listKnownGroups,
   };
 }

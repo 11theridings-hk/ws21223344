@@ -17,6 +17,15 @@ export type AppConfig = {
   mediaTtlMs: number;
   /** JSON body limit for agent inbound (must fit ≤5MB media as base64). */
   jsonBodyLimit: string;
+  /**
+   * When false, reject outbound image upload/send and skip leasing image jobs.
+   * Keep off until the local-agent that can send MessageMedia is upgraded.
+   */
+  outboundImageEnabled: boolean;
+  outboundMediaTmpDir: string;
+  outboundMediaTtlMs: number;
+  outboundMediaMaxBytes: number;
+  mediaLeaseSeconds: number;
 };
 
 function resolvePublicBaseUrl(env: NodeJS.ProcessEnv): string | null {
@@ -116,6 +125,25 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mediaTtlMs: mediaTtlSeconds * 1000,
     // 5MB binary ≈ 6.7MB base64 + JSON envelope; keep headroom.
     jsonBodyLimit: env.JSON_BODY_LIMIT?.trim() || "8mb",
+    outboundImageEnabled:
+      env.OUTBOUND_IMAGE_ENABLED === "1" ||
+      env.OUTBOUND_IMAGE_ENABLED === "true",
+    outboundMediaTmpDir:
+      env.OUTBOUND_MEDIA_TMP_DIR?.trim() ||
+      join(tmpdir(), "wa-gateway-outbound-media"),
+    outboundMediaTtlMs:
+      Math.max(
+        60,
+        Number(env.OUTBOUND_MEDIA_TTL_SECONDS || String(24 * 60 * 60)),
+      ) * 1000,
+    outboundMediaMaxBytes: Math.max(
+      64_000,
+      Number(env.OUTBOUND_MEDIA_MAX_BYTES || String(5 * 1024 * 1024)),
+    ),
+    mediaLeaseSeconds: Math.min(
+      300,
+      Math.max(60, Number(env.MEDIA_LEASE_SECONDS || "180") || 180),
+    ),
   };
 }
 
